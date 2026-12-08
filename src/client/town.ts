@@ -25,16 +25,17 @@ let started = false;
 let impact: { plot: number; oldTier: number; oldPrice: number; newPrice: number; endTick: number; citizens: Set<number> } | null = null;
 const rings = new Map<number, number>();
 let bestMove: { count: number; text: string } | null = null;
-let daily = { date: '', attempts: 0, best: 0 };
+let daily: { date: string; attempts: number; best: number; plots: number[] } = { date: '', attempts: 0, best: 0, plots: [] };
 let personalBest = 0;
+let showGhost = true;
 let lastSaleTick = -100;
 let combo = 0;
 function loadDailyProgress(date: string) {
   try {
     const raw = localStorage.getItem('citizentheory-daily');
-    if (raw) { const saved: { date?: unknown; attempts?: unknown; best?: unknown } = JSON.parse(raw); if (saved.date === date && typeof saved.attempts === 'number' && typeof saved.best === 'number') return { date, attempts: saved.attempts, best: saved.best }; }
+    if (raw) { const saved: { date?: unknown; attempts?: unknown; best?: unknown; plots?: unknown } = JSON.parse(raw); if (saved.date === date && typeof saved.attempts === 'number' && typeof saved.best === 'number') return { date, attempts: saved.attempts, best: saved.best, plots: Array.isArray(saved.plots) ? saved.plots.filter((plot): plot is number => typeof plot === 'number' && Number.isInteger(plot) && plot >= 0 && plot < 9) : [] }; }
   } catch { /* Storage is optional. */ }
-  return { date, attempts: 0, best: 0 };
+  return { date, attempts: 0, best: 0, plots: [] };
 }
 function saveDailyProgress() { try { localStorage.setItem('citizentheory-daily', JSON.stringify(daily)); } catch { /* Storage is optional. */ } }
 function updateAttempt() { el('attempt').textContent = `TRY ${started ? daily.attempts : daily.attempts + 1}${daily.best ? ` · TODAY’S BEST ${daily.best}` : ''}`; }
@@ -145,6 +146,7 @@ class Town extends Phaser.Scene {
         sprite.setVisible(false); this.queueLabels[i]!.setVisible(false); this.renderedShops[i] = false;
         g.fillStyle(palette.ink, 0.24); g.fillRoundedRect(p.x - 40, p.y - 32, 84, 72, 8);
         g.fillStyle(palette.grass); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 72, 8);
+        if (showGhost && daily.plots.includes(i)) { g.fillStyle(palette.paper, 0.15); g.fillRoundedRect(p.x - 23, p.y - 23, 46, 43, 5); g.lineStyle(2, palette.paper, 0.55); g.strokeRoundedRect(p.x - 23, p.y - 23, 46, 43, 5); }
         g.lineStyle(2, palette.paper, 0.85); for (let x = p.x - 34; x < p.x + 34; x += 12) { g.lineBetween(x, p.y - 32, x + 6, p.y - 32); g.lineBetween(x, p.y + 23, x + 6, p.y + 23); } for (let y = p.y - 25; y < p.y + 20; y += 12) { g.lineBetween(p.x - 34, y, p.x - 34, y + 6); g.lineBetween(p.x + 34, y, p.x + 34, y + 6); }
         if (label.text !== '+') label.setText('+'); label.setPosition(p.x, p.y).setFontSize(!reducedMotion && sim.shops.length === 0 && i === 0 && Math.floor(this.time.now / 600) % 2 === 0 ? 38 : 30);
       }
@@ -194,7 +196,8 @@ async function results() {
   const next = [240, 380, 405].find(threshold => r.score < threshold);
   const nearMiss = next ? `${next - r.score} ${next - r.score === 1 ? 'point' : 'points'} to ${rating(next)}. One more try?` : 'Gold secured. Nice work.';
   const previousBest = personalBest;
-  daily.best = Math.max(daily.best, r.score); saveDailyProgress();
+  if (r.score > daily.best) { daily.best = r.score; daily.plots = sim.shops.map(shop => shop.plot); }
+  saveDailyProgress();
   el('panel').innerHTML = `<div class="result-stamp">${rating(r.score)}</div><h2><span id="result-score">${r.score}</span> points</h2><p class="near-miss">${nearMiss}</p><p>Base 100 · Money ${moneyPoints >= 0 ? '+' : ''}${moneyPoints} · Happiness +${welfarePoints}</p><div class="result-stats"><span>${icon('people')} ${r.served} customers</span><span>${icon('plate')} ${Math.round(needValues[0]! * 100)}% · ${icon('bolt')} ${Math.round(needValues[1]! * 100)}% · ${icon('game')} ${Math.round(needValues[2]! * 100)}%</span><span>${icon('trophy')} ${top ? businesses[top.type].name : 'No shop yet'}</span></div><p><strong>Your best move</strong> ${bestMove?.text ?? 'No price redirect measured this time.'}</p><p><strong>Try next time</strong> ${['Build a restaurant to help with hunger.', 'Build a café to help with energy.', 'Build an arcade to help with entertainment.'][weakest]}</p><p id="progress-result"></p><h2>Community Council</h2><p>Vote on tomorrow’s town.</p><div id="votes">Loading Council…</div><div class="buttons result-actions"><button id="replay">PLAY AGAIN</button><button id="share">Copy result</button></div><p>Scores are self-reported.</p><div id="share-fallback"></div>`;
   if (!reducedMotion) { const scoreNode = el('result-score'); const animation = { value: 0 }; town.tweens.add({ targets: animation, value: r.score, duration: 700, onUpdate: () => { scoreNode.textContent = String(Math.round(animation.value)); } }); }
   el('replay').addEventListener('click', () => start(sim.challenge, true));
@@ -211,7 +214,7 @@ function start(challenge: Challenge, retry = false) {
   sim = new Simulation(challenge);
   daily = loadDailyProgress(challenge.date);
   elapsed = 0; finished = false; started = false; selectedPlot = null; clearMessageAt = 0;
-  impact = null; bestMove = null; rings.clear(); lastSaleTick = -100; combo = 0; el('message').classList.remove('event');
+  impact = null; bestMove = null; rings.clear(); lastSaleTick = -100; combo = 0; showGhost = true; el('message').classList.remove('event');
   if (town) {
     town.seenSales.fill(0);
     for (const coin of town.coinLabels) { town.tweens.killTweensOf(coin); coin.setVisible(false).setData('revenue', 0); }
@@ -232,7 +235,8 @@ function start(challenge: Challenge, retry = false) {
   const begin = () => {
     daily.attempts++; saveDailyProgress(); started = true; updateAttempt(); root?.classList.remove('ready'); sound(480);
     el('message').textContent = 'Pick a plot. Open for business.';
-    el('panel').innerHTML = '<h2>Pick a plot</h2><p>Open a shop. See who stops by.</p>';
+    el('panel').innerHTML = `<h2>Pick a plot</h2><p>Open a shop. See who stops by.</p>${daily.plots.length ? '<button id="ghost-toggle" aria-pressed="true">Hide best-town hint</button>' : ''}`;
+    document.getElementById('ghost-toggle')?.addEventListener('click', () => { showGhost = !showGhost; const button = el('ghost-toggle'); button.setAttribute('aria-pressed', String(showGhost)); button.textContent = showGhost ? 'Hide best-town hint' : 'Show best-town hint'; });
   };
   if (retry) { begin(); if (!reducedMotion) { const beat = document.createElement('div'); beat.className = 'retry-beat'; beat.textContent = '3  2  1'; root?.append(beat); window.setTimeout(() => beat.remove(), 700); } }
   else el('begin').addEventListener('click', begin);
