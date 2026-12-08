@@ -79,6 +79,23 @@ button.active { background:#4c7955; color:var(--cream); }
 .ready #panel { position:absolute; z-index:2; bottom:max(12px, env(safe-area-inset-bottom)); left:12px; right:12px; max-height:none; }
 .ready #game-container { opacity:.65; }
 .ready #panel { width:min(calc(100% - 24px), 480px); left:50%; right:auto; transform:translateX(-50%); }
+.icon { display:inline-block; width:1.05em; height:1.05em; vertical-align:-.17em; flex:none; }
+.goal { color:#e5d3ac; font-size:.7rem; }
+.heading { min-width:0; }
+.heading h1 { white-space:nowrap; }
+.stats b { display:flex; align-items:center; justify-content:center; }
+#time { min-width:48px; min-height:48px; border-radius:50%; border:3px solid var(--coin); background:var(--table); font-size:1.15rem; font-variant-numeric:tabular-nums; }
+#time.urgent { border-color:#e5484d; color:#ffb5a2; }
+#welfare span { display:flex; align-items:center; gap:3px; }
+#welfare span .icon { color:#f4c958; }
+#welfare strong { font-variant-numeric:tabular-nums; }
+#score-meter progress { accent-color:var(--coin); }
+#score-meter { position:relative; }
+#score-meter::after { content:''; position:absolute; right:0; bottom:1px; width:56%; height:7px; pointer-events:none; background:linear-gradient(to right,transparent 0 47.6%,#f4e9d2 47.6% 48.6%,transparent 48.6% 75.5%,#f4e9d2 75.5% 76.5%,transparent 76.5% 80.5%,#f4e9d2 80.5% 81.5%,transparent 81.5%); opacity:.65; }
+#panel h2 { font-size:1.3rem; text-transform:uppercase; }
+#panel button .icon { width:1.1em; height:1.1em; }
+.results .goal { display:none; }
+.result-stats .icon { color:#6c532d; }
 @media (max-width:420px) {
   header { gap:6px; }
   header p { font-size:.69rem; }
@@ -87,4 +104,11 @@ button.active { background:#4c7955; color:var(--cream); }
   #welfare { gap:4px; }
   .ready #panel { padding:10px 12px; }
   .ready #panel p { margin:3px 0 7px; }
+  #app { gap:4px; }
+  .goal { font-size:.63rem; }
+  .stats { max-width:54%; }
+  .stats b { font-size:.8rem; }
+  #time { min-width:42px; min-height:42px; }
+  #welfare button { min-height:44px; font-size:.7rem; }
+  #score-meter { font-size:.66rem; }
 }
