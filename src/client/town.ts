@@ -1,13 +1,15 @@
 import Phaser from 'phaser';
 import { context, showToast } from '@devvit/web/client';
-import { businesses, plotPosition, Simulation } from '../shared/simulation';
+import { businesses, Simulation } from '../shared/simulation';
+import { boardX, boardY, plotPosition } from './board-layout';
 import { drawBoard, drawIcon, makeShopTexture, palette } from './theme';
 import { icon } from './icons';
+import { features } from './features';
 import type { Challenge, Choice } from '../shared/simulation';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing app');
-root.innerHTML = `<header><div class="heading"><small>CITIZENTHEORY</small><h1 id="scenario">Loading town…</h1><p id="effect"></p><p id="attempt"></p></div><div class="stats"><b id="money">Cash $700</b><b id="worth">Net $700</b><b id="time">2:00</b></div></header><div class="goal">Earn money. Keep your neighbors fed, rested and entertained.</div><div id="welfare" aria-label="Citizen welfare"><span>${icon('plate')} <strong id="food">—</strong></span><span>${icon('bolt')} <strong id="energy">—</strong></span><span>${icon('game')} <strong id="fun">—</strong></span><button id="motion" aria-pressed="false">Motion</button><button id="sound" aria-pressed="false">Sound</button></div><div id="score-meter"><span id="score-label">Score 100</span><progress id="score-progress" max="500" value="100" aria-label="Projected score"></progress></div><div id="game-container" role="img" aria-label="Town with nine buildable plots and moving citizens"></div><div id="message" role="status">Loading today’s town…</div><section id="panel"><h2>Preparing your town</h2><p>Loading today’s challenge…</p></section>`;
+root.innerHTML = `<header><details class="scenario-chip"><summary><span id="scenario">Loading town…</span></summary><p id="effect"></p><p id="attempt"></p></details><div class="stats"><b id="money">$700</b><b id="worth">Net $700</b><b id="time">2:00</b></div></header><div id="welfare" aria-label="Citizen welfare"><span title="Food welfare">${icon('plate')} <strong id="food">—</strong></span><span title="Energy welfare">${icon('bolt')} <strong id="energy">—</strong></span><span title="Entertainment welfare">${icon('game')} <strong id="fun">—</strong></span><details class="settings"><summary aria-label="Settings">${icon('settings')}</summary><div><button id="motion" aria-pressed="false">Motion</button><button id="sound" aria-pressed="false">Sound</button></div></details></div><div id="score-meter"><span id="score-label">Score 100</span><progress id="score-progress" max="500" value="100" aria-label="Projected score"></progress></div><div id="game-container" role="img" aria-label="Town with nine buildable plots and moving citizens"></div><div id="message" role="status"></div><section id="panel"><h2>Preparing your town</h2><p>Loading today’s challenge…</p></section>`;
 const el = (id: string) => { const node = document.getElementById(id); if (!node) throw new Error(`Missing ${id}`); return node; };
 const names: Record<Choice, string> = { wages: 'Higher wages', entertainment: 'More entertainment demand', construction: 'Lower construction costs' };
 const citizenNames = ['Mira', 'Ari', 'Bea', 'Ravi', 'Tess', 'Omar', 'Jun', 'Nia', 'Leo', 'Ivy'];
@@ -20,7 +22,12 @@ let finished = false;
 let skipFrame = false;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) skipFrame = true; });
 let selectedPlot: number | null = null;
-let clearMessageAt = 0;
+let messageTimeout: number | undefined;
+function showMessage(message: string, duration = 3500, event = false) {
+  window.clearTimeout(messageTimeout);
+  const node = el('message'); node.textContent = message; node.classList.toggle('event', event); node.classList.add('visible');
+  messageTimeout = window.setTimeout(() => { node.classList.remove('visible', 'event'); node.textContent = ''; }, duration);
+}
 let started = false;
 let impact: { plot: number; oldTier: number; oldPrice: number; newPrice: number; endTick: number; citizens: Set<number> } | null = null;
 const rings = new Map<number, number>();
@@ -30,6 +37,7 @@ let personalBest = 0;
 let showGhost = true;
 let lastSaleTick = -100;
 let combo = 0;
+const pixelRatio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2.5);
 function loadDailyProgress(date: string) {
   try {
     const raw = localStorage.getItem('citizentheory-daily');
@@ -52,7 +60,7 @@ function sound(frequency: number, duration = 0.1) {
 function feedback(frequency: number) { sound(frequency); try { navigator.vibrate?.(20); } catch { /* Haptics are optional. */ } }
 let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 try { const stored = localStorage.getItem('citizentheory-reduced-motion'); if (stored !== null) reducedMotion = stored === 'true'; } catch { /* Storage is optional. */ }
-function updateMotionButton() { el('motion').setAttribute('aria-pressed', String(reducedMotion)); el('motion').textContent = reducedMotion ? 'Motion off' : 'Reduce motion'; }
+function updateMotionButton() { root?.classList.toggle('reduce-motion', reducedMotion); el('motion').setAttribute('aria-pressed', String(reducedMotion)); el('motion').textContent = reducedMotion ? 'Motion off' : 'Reduce motion'; }
 updateMotionButton();
 el('motion').addEventListener('click', () => { reducedMotion = !reducedMotion; updateMotionButton(); try { localStorage.setItem('citizentheory-reduced-motion', String(reducedMotion)); } catch { /* Storage is optional. */ } });
 class Town extends Phaser.Scene {
@@ -72,12 +80,12 @@ class Town extends Phaser.Scene {
     if (reducedMotion) return;
     const camera = this.cameras.main;
     this.tweens.killTweensOf(camera);
-    this.tweens.add({ targets: camera, zoom: 1.035, duration: 180, yoyo: true, ease: 'Sine.easeOut' });
+    this.tweens.add({ targets: camera, zoom: pixelRatio * 1.035, duration: 180, yoyo: true, ease: 'Sine.easeOut' });
   }
   create() {
     // The UI calls the active scene when a replay begins.
     // eslint-disable-next-line @typescript-eslint/no-this-alias
-    town = this; for (let scenario = 0; scenario < 3; scenario++) drawBoard(this, `town-board-${scenario}`, scenario); this.board = this.add.image(215, 235, 'town-board-0');
+    town = this; this.cameras.main.setZoom(pixelRatio).centerOn(215, 235); for (let scenario = 0; scenario < 3; scenario++) drawBoard(this, `town-board-${scenario}`, scenario); this.board = this.add.image(215, 235, 'town-board-0');
     for (const type of ['cafe', 'restaurant', 'arcade'] as const) { makeShopTexture(this, type, false); makeShopTexture(this, type, true); }
     for (let i = 0; i < 9; i++) { const p = plotPosition(i); this.shopSprites.push(this.add.image(p.x, p.y - 2, 'shop-cafe-open').setVisible(false)); }
     this.graphics = this.add.graphics();
@@ -90,34 +98,37 @@ class Town extends Phaser.Scene {
     for (let i = 0; i < 30; i++) this.citizenLabels.push(this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '12px', backgroundColor: '#fff9e8' }).setOrigin(0.5));
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!sim || finished || !started) return;
-      for (const shop of sim.shops) { const p = plotPosition(shop.plot); if (Math.abs(pointer.worldX - p.x) < 46 && Math.abs(pointer.worldY - p.y) < 45) { showPlot(shop.plot); return; } }
+      const hitRadius = features.compactLayout ? 58 : 45;
+      for (const shop of sim.shops) { const p = plotPosition(shop.plot); if (Math.abs(pointer.worldX - p.x) < hitRadius && Math.abs(pointer.worldY - p.y) < hitRadius) { showPlot(shop.plot); return; } }
       const citizen = sim.citizens.filter(c => this.citizenVisible[c.id]).map(c => ({ c, d: Math.hypot(this.citizenPositions[c.id]!.x - pointer.worldX, this.citizenPositions[c.id]!.y - pointer.worldY) })).sort((a, b) => a.d - b.d || a.c.id - b.c.id)[0];
       if (citizen && citizen.d < 20) { selectedPlot = null; const c = citizen.c; const commitment = c.state === 'walking' && sim.tick < c.commitment ? ` Committed to this destination for ${c.commitment - sim.tick} more ticks.` : ''; const trait = c.frugality > 1.1 ? 'Careful spender' : 'Easygoing spender'; el('panel').innerHTML = `<h2>${citizenNames[c.id % citizenNames.length]} · ${trait}</h2><p>${c.state} · Wallet $${c.wallet}</p><p>${c.reason}${commitment}</p><p>Hunger ${Math.round(c.needs[0]!)} · Energy need ${Math.round(c.needs[1]!)} · Fun need ${Math.round(c.needs[2]!)}</p>`; return; }
-      for (let i = 0; i < 9; i++) { const p = plotPosition(i); if (Math.abs(pointer.worldX - p.x) < 45 && Math.abs(pointer.worldY - p.y) < 45) { showPlot(i); break; } }
+      for (let i = 0; i < 9; i++) { const p = plotPosition(i); if (Math.abs(pointer.worldX - p.x) < hitRadius && Math.abs(pointer.worldY - p.y) < hitRadius) { showPlot(i); break; } }
     });
   }
   override update(_time: number, delta: number) {
     if (!sim || finished || !started || document.hidden) return;
     if (skipFrame) { skipFrame = false; return; }
     elapsed += delta;
+    let advanced = false;
     for (let n = 0; elapsed >= 250 && n < 8 && sim.tick < 480; n++) {
       const before = impact ? sim.citizens.map(c => c.target) : [];
       let counterfactual: Simulation | null = null;
       if (impact) { counterfactual = Object.assign(new Simulation(sim.challenge), structuredClone(sim)); const shop = counterfactual.shops.find(item => item.plot === impact?.plot); if (shop) shop.tier = impact.oldTier; counterfactual.step(); }
-      sim.step(); elapsed -= 250;
+      sim.step(); elapsed -= 250; advanced = true;
       if (impact && counterfactual) {
         for (const citizen of sim.citizens) if (citizen.target === impact.plot && before[citizen.id] !== impact.plot && counterfactual.citizens[citizen.id]?.target !== impact.plot) { impact.citizens.add(citizen.id); rings.set(citizen.id, sim.tick + 8); }
-        if (sim.tick >= impact.endTick) { const count = impact.citizens.size; const shop = sim.shops.find(item => item.plot === impact?.plot); const difference = impact.newPrice - impact.oldPrice; const change = difference < 0 ? `$${-difference} price cut` : `$${difference} price increase`; const text = count && shop ? `Your ${change} drew ${count} ${count === 1 ? 'citizen' : 'citizens'} to your ${businesses[shop.type].name}.` : 'No one changed their mind. Try a bigger change or another location.'; el('message').textContent = text; if (count && (!bestMove || count > bestMove.count)) bestMove = { count, text }; clearMessageAt = sim.tick + 16; impact = null; }
+        if (sim.tick >= impact.endTick) { const count = impact.citizens.size; const shop = sim.shops.find(item => item.plot === impact?.plot); const difference = impact.newPrice - impact.oldPrice; const change = difference < 0 ? `$${-difference} price cut` : `$${difference} price increase`; const text = count && shop ? `Your ${change} drew ${count} ${count === 1 ? 'citizen' : 'citizens'} to your ${businesses[shop.type].name}.` : 'No one changed their mind. Try a bigger change or another location.'; showMessage(text); if (count && (!bestMove || count > bestMove.count)) bestMove = { count, text }; impact = null; }
       }
-      if (sim.tick === 32 && sim.shops.length === 0) el('message').textContent = 'Tap a plot to build.';
-      if (sim.tick === 240) { el('message').textContent = 'Lunch rush! Everyone’s getting hungry.'; el('message').classList.add('event'); clearMessageAt = sim.tick + 16; sound(640, 0.25); }
+      if (sim.tick === 32 && sim.shops.length === 0) showMessage('Tap a plot to build.');
+      if (sim.tick === 240) { showMessage('Lunch rush! Everyone’s getting hungry.', 3500, true); sound(640, 0.25); }
     }
-    this.drawTown(); el('money').textContent = `Cash $${sim.cash}`;
+    this.drawTown();
+    if (!advanced) return;
+    el('money').textContent = `$${sim.cash}`;
     for (const [index, id] of ['food', 'energy', 'fun'].entries()) { const mean = sim.citizens.reduce((sum, citizen) => sum + citizen.needs[index]!, 0) / sim.citizens.length; const value = `${Math.round(100 - mean)}%`; el(id).textContent = value; el(id).parentElement?.setAttribute('aria-label', `${['Food', 'Energy', 'Entertainment'][index]} welfare ${value}`); }
     el('worth').textContent = `Net $${sim.cash + Math.floor(sim.shops.reduce((sum, shop) => sum + shop.paid, 0) * 0.7)}`;
     if (selectedPlot !== null) updateShopStats(selectedPlot);
-    if (clearMessageAt && sim.tick >= clearMessageAt) { el('message').textContent = ''; el('message').classList.remove('event'); clearMessageAt = 0; }
-    const score = sim.score().score; el('score-label').textContent = `Score ${score} · ${rating(score)}`; const progress = document.getElementById('score-progress'); if (progress instanceof HTMLProgressElement) progress.value = score;
+    const score = sim.score().score; el('score-label').textContent = `Score ${score}${daily.best ? ` · Best ${daily.best}` : ''}`; const progress = document.getElementById('score-progress'); if (progress instanceof HTMLProgressElement) progress.value = score;
     const seconds = Math.ceil((480 - sim.tick) / 4); el('time').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`; el('time').style.setProperty('--remaining', `${seconds / 120 * 100}%`); el('time').classList.toggle('urgent', seconds <= 15);
     if (sim.tick === 480) { finished = true; sound(760, 0.4); void results(); }
   }
@@ -129,13 +140,13 @@ class Town extends Phaser.Scene {
       const sprite = this.shopSprites[i]!;
       if (shop) {
         sprite.setVisible(true); const texture = `shop-${shop.type}-${shop.active ? 'busy' : 'open'}`; if (sprite.texture.key !== texture) sprite.setTexture(texture);
-        if (!this.renderedShops[i]) { this.renderedShops[i] = true; if (!reducedMotion) { sprite.setScale(0.7, 1.25); this.tweens.add({ targets: sprite, scaleX: 1, scaleY: 1, duration: 220, ease: 'Back.Out' }); } }
+        if (!this.renderedShops[i]) { const scale = features.compactLayout ? 1.38 : 1; this.renderedShops[i] = true; if (!reducedMotion) { sprite.setScale(scale * 0.7, scale * 1.1); this.tweens.add({ targets: sprite, scaleX: scale, scaleY: scale, duration: 220, ease: 'Back.Out' }); } else sprite.setScale(scale); }
         const status = sim.cash < businesses[shop.type].operating && !shop.active ? 'CLOSED' : shop.active ? 'BUSY' : 'OPEN';
         const caption = `$${businesses[shop.type].prices[shop.tier]} ${status}`;
         g.fillStyle(palette.ink); g.fillRoundedRect(p.x - 29, p.y + 24, 58, 16, 4);
         this.queueLabels[i]!.setText(String(shop.queue.length)).setVisible(shop.queue.length > 0);
         if (shop.queue.length) { g.fillStyle(palette.gold); g.fillCircle(p.x + 33, p.y - 28, 8); g.lineStyle(1, palette.ink); g.strokeCircle(p.x + 33, p.y - 28, 8); }
-        if (label.text !== caption) label.setText(caption); label.setPosition(p.x, p.y + 31).setFontSize(12); sprite.setAlpha(status === 'CLOSED' ? 0.55 : 1);
+        if (label.text !== caption) label.setText(caption); label.setPosition(p.x, p.y + 31).setFontSize(14); sprite.setAlpha(status === 'CLOSED' ? 0.55 : 1);
         if (shop.active) { g.lineStyle(3, 0x3f7454); g.beginPath(); g.arc(p.x + 27, p.y - 24, 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - shop.active.remaining / businesses[shop.type].duration)); g.strokePath(); }
         if (shop.served > this.seenSales[i]!) {
           const revenue = shop.revenue; const previous = Number(this.coinLabels[i]!.getData('revenue') ?? 0); const coin = this.coinLabels[i]!;
@@ -144,15 +155,17 @@ class Town extends Phaser.Scene {
         }
       } else {
         sprite.setVisible(false); this.queueLabels[i]!.setVisible(false); this.renderedShops[i] = false;
-        g.fillStyle(palette.ink, 0.24); g.fillRoundedRect(p.x - 40, p.y - 32, 84, 72, 8);
-        g.fillStyle(palette.grass); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 72, 8);
+        const half = features.compactLayout ? 58 : 42;
+        g.fillStyle(palette.ink, 0.24); g.fillRoundedRect(p.x - half + 2, p.y - half + 8, half * 2, half * 2, 8);
+        g.fillStyle(palette.grass); g.fillRoundedRect(p.x - half, p.y - half, half * 2, half * 2, 8);
         if (showGhost && daily.plots.includes(i)) { g.fillStyle(palette.paper, 0.15); g.fillRoundedRect(p.x - 23, p.y - 23, 46, 43, 5); g.lineStyle(2, palette.paper, 0.55); g.strokeRoundedRect(p.x - 23, p.y - 23, 46, 43, 5); }
-        g.lineStyle(2, palette.paper, 0.85); for (let x = p.x - 34; x < p.x + 34; x += 12) { g.lineBetween(x, p.y - 32, x + 6, p.y - 32); g.lineBetween(x, p.y + 23, x + 6, p.y + 23); } for (let y = p.y - 25; y < p.y + 20; y += 12) { g.lineBetween(p.x - 34, y, p.x - 34, y + 6); g.lineBetween(p.x + 34, y, p.x + 34, y + 6); }
+        const chalk = half - 8;
+        g.lineStyle(2, palette.paper, 0.85); for (let x = p.x - chalk; x < p.x + chalk; x += 12) { g.lineBetween(x, p.y - chalk, x + 6, p.y - chalk); g.lineBetween(x, p.y + chalk, x + 6, p.y + chalk); } for (let y = p.y - chalk + 5; y < p.y + chalk - 5; y += 12) { g.lineBetween(p.x - chalk, y, p.x - chalk, y + 6); g.lineBetween(p.x + chalk, y, p.x + chalk, y + 6); }
         if (label.text !== '+') label.setText('+'); label.setPosition(p.x, p.y).setFontSize(!reducedMotion && sim.shops.length === 0 && i === 0 && Math.floor(this.time.now / 600) % 2 === 0 ? 38 : 30);
       }
     }
     for (const c of sim.citizens) {
-      let x = c.x; let y = c.y;
+      let x = boardX(c.x); let y = boardY(c.y);
       if (c.state === 'waiting') { const shop = sim.shops.find(s => s.plot === c.target); const index = shop?.queue.findIndex(entry => entry.id === c.id) ?? -1; if (shop && index >= 0) { const p = plotPosition(shop.plot); x = p.x + 20 + index * 13; y = p.y + 43; } }
       const indoors = c.state === 'idle' && Math.abs(c.x - c.homeX) < 2 && Math.abs(c.y - c.homeY) < 2;
       this.citizenVisible[c.id] = c.state !== 'service' && !indoors;
@@ -177,11 +190,11 @@ function showPlot(plot: number) {
   const panel = el('panel'); const shop = sim.shops.find(s => s.plot === plot);
   if (!shop) {
     panel.innerHTML = `<h2>Pick a shop</h2><div class="buttons">${Object.entries(businesses).map(([key, b]) => `<button data-build="${key}">${key === 'cafe' ? icon('cup') : key === 'restaurant' ? icon('plate') : icon('game')} ${b.name}<span>$${Math.round(b.cost * (sim.challenge.modifier === 'construction' ? 0.85 : 1))}</span></button>`).join('')}</div>`;
-    panel.querySelectorAll<HTMLButtonElement>('[data-build]').forEach(button => button.addEventListener('click', () => { const key = button.dataset.build; if (key === 'cafe' || key === 'restaurant' || key === 'arcade') { if (!sim.build(plot, key)) el('message').textContent = 'Not enough cash to open this shop.'; else { el('message').textContent = 'Doors open. Let’s see who stops by.'; feedback(540); town.nudge(); } showPlot(plot); } }));
+    panel.querySelectorAll<HTMLButtonElement>('[data-build]').forEach(button => button.addEventListener('click', () => { const key = button.dataset.build; if (key === 'cafe' || key === 'restaurant' || key === 'arcade') { if (!sim.build(plot, key)) showMessage('Not enough cash to open this shop.'); else { showMessage('Doors open. Let’s see who stops by.'); feedback(540); town.nudge(); } showPlot(plot); } }));
   } else {
-    const spec = businesses[shop.type]; panel.innerHTML = `<h2>${spec.name}</h2><p id="shop-stats"></p><div class="buttons">${spec.prices.map((price, tier) => `<button data-tier="${tier}" class="${shop.tier === tier ? 'active' : ''}">${['Cheap', 'Standard', 'Expensive'][tier]} ${tier === 0 ? icon('down') : tier === 2 ? icon('up') : ''}<span>$${price}</span></button>`).join('')}</div>`;
+    const spec = businesses[shop.type]; panel.innerHTML = `<div class="dock-heading"><strong>${spec.name}</strong><span id="shop-stats"></span></div><div class="buttons">${spec.prices.map((price, tier) => `<button data-tier="${tier}" class="${shop.tier === tier ? 'active' : ''}">${['Cheap', 'Standard', 'Expensive'][tier]} ${tier === 0 ? icon('down') : tier === 2 ? icon('up') : ''}<span>$${price}</span></button>`).join('')}</div>`;
     updateShopStats(plot);
-    panel.querySelectorAll<HTMLButtonElement>('[data-tier]').forEach(button => button.addEventListener('click', () => { const oldTier = shop.tier; const tier = Number(button.dataset.tier); if (tier !== oldTier && sim.price(plot, tier)) { impact = { plot, oldTier, oldPrice: spec.prices[oldTier]!, newPrice: spec.prices[tier]!, endTick: sim.tick + 24, citizens: new Set() }; feedback(420); town.nudge(); } showPlot(plot); el('message').textContent = 'New price. Who’s coming in?'; clearMessageAt = sim.tick + 8; }));
+    panel.querySelectorAll<HTMLButtonElement>('[data-tier]').forEach(button => button.addEventListener('click', () => { const oldTier = shop.tier; const tier = Number(button.dataset.tier); if (tier !== oldTier && sim.price(plot, tier)) { impact = { plot, oldTier, oldPrice: spec.prices[oldTier]!, newPrice: spec.prices[tier]!, endTick: sim.tick + 24, citizens: new Set() }; feedback(420); town.nudge(); } showPlot(plot); showMessage('New price. Who’s coming in?'); }));
   }
 }
 function updateShopStats(plot: number) {
@@ -190,6 +203,7 @@ function updateShopStats(plot: number) {
 }
 async function results() {
   root?.classList.add('results');
+  root?.scrollTo(0, 0);
   const r = sim.score(); const top = [...sim.shops].sort((a, b) => b.revenue - b.costs - (a.revenue - a.costs))[0];
   const needValues = sim.satisfaction.map(value => value / sim.tick); const weakest = needValues.indexOf(Math.min(...needValues));
   const moneyPoints = Math.round(r.gain / 4); const welfarePoints = r.score - 100 - moneyPoints;
@@ -199,6 +213,7 @@ async function results() {
   if (r.score > daily.best) { daily.best = r.score; daily.plots = sim.shops.map(shop => shop.plot); }
   saveDailyProgress();
   el('panel').innerHTML = `<div class="result-stamp">${rating(r.score)}</div><h2><span id="result-score">${r.score}</span> points</h2><p class="near-miss">${nearMiss}</p><p>Base 100 · Money ${moneyPoints >= 0 ? '+' : ''}${moneyPoints} · Happiness +${welfarePoints}</p><div class="result-stats"><span>${icon('people')} ${r.served} customers</span><span>${icon('plate')} ${Math.round(needValues[0]! * 100)}% · ${icon('bolt')} ${Math.round(needValues[1]! * 100)}% · ${icon('game')} ${Math.round(needValues[2]! * 100)}%</span><span>${icon('trophy')} ${top ? businesses[top.type].name : 'No shop yet'}</span></div><p><strong>Your best move</strong> ${bestMove?.text ?? 'No price redirect measured this time.'}</p><p><strong>Try next time</strong> ${['Build a restaurant to help with hunger.', 'Build a café to help with energy.', 'Build an arcade to help with entertainment.'][weakest]}</p><p id="progress-result"></p><h2>Community Council</h2><p>Vote on tomorrow’s town.</p><div id="votes">Loading Council…</div><div class="buttons result-actions"><button id="replay">PLAY AGAIN</button><button id="share">Copy result</button></div><p>Scores are self-reported.</p><div id="share-fallback"></div>`;
+  el('panel').scrollTop = 0;
   if (!reducedMotion) { const scoreNode = el('result-score'); const animation = { value: 0 }; town.tweens.add({ targets: animation, value: r.score, duration: 700, onUpdate: () => { scoreNode.textContent = String(Math.round(animation.value)); } }); }
   el('replay').addEventListener('click', () => start(sim.challenge, true));
   el('share').addEventListener('click', () => { const grid = Array.from({ length: 9 }, (_, i) => { const s = sim.shops.find(shop => shop.plot === i); return s ? ({ cafe: '☕', restaurant: '🍽️', arcade: '🎮' })[s.type] : '🌿'; }); const scenario = ['Student Town', 'Tourist Boom', 'Recession'][sim.challenge.scenario]; const link = context.postId ? `https://www.reddit.com/comments/${context.postId.replace(/^t3_/, '')}/` : 'https://developers.reddit.com/apps/citizentheory'; const text = `CitizenTheory ${sim.challenge.date} · ${scenario}\n${grid.slice(0, 3).join('')}\n${grid.slice(3, 6).join('')}\n${grid.slice(6).join('')}\n${r.score} points · ${rating(r.score)} (self-reported)\n${link}`; const fallback = () => { const area = el('share-fallback'); area.innerHTML = '<label for="share-text">Copy your result</label><textarea id="share-text" readonly></textarea>'; const field = document.getElementById('share-text'); if (field instanceof HTMLTextAreaElement) { field.value = text; field.select(); } }; if (!navigator.clipboard) { fallback(); return; } void navigator.clipboard.writeText(text).then(() => showToast('Result copied')).catch(fallback); });
@@ -213,7 +228,7 @@ async function loadVotes() {
 function start(challenge: Challenge, retry = false) {
   sim = new Simulation(challenge);
   daily = loadDailyProgress(challenge.date);
-  elapsed = 0; finished = false; started = false; selectedPlot = null; clearMessageAt = 0;
+  elapsed = 0; finished = false; started = false; selectedPlot = null; window.clearTimeout(messageTimeout);
   impact = null; bestMove = null; rings.clear(); lastSaleTick = -100; combo = 0; showGhost = true; el('message').classList.remove('event');
   if (town) {
     town.seenSales.fill(0);
@@ -222,10 +237,10 @@ function start(challenge: Challenge, retry = false) {
   }
   root?.classList.remove('results');
   root?.classList.add('ready');
-  el('money').textContent = 'Cash $700'; el('worth').textContent = 'Net $700'; el('time').textContent = '2:00';
-  el('scenario').textContent = ['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town';
+  el('money').textContent = '$700'; el('worth').textContent = 'Net $700'; el('time').textContent = '2:00';
+  el('scenario').textContent = `${['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town'} · ${challenge.date.slice(5)}`;
   el('effect').textContent = `Council: ${names[challenge.modifier]}`;
-  el('message').textContent = ''; updateAttempt();
+  el('message').textContent = ''; el('message').classList.remove('visible'); updateAttempt();
   el('panel').innerHTML = `<h2>Ready?</h2><p>Earn money and keep everyone fed, rested and entertained.</p><p>${effects[challenge.modifier]}</p><p id="progress-ready"></p><div class="buttons"><button id="begin">Start today's town</button></div>`;
   void fetch('/api/progress').then(response => response.ok ? response.json() : null).then((progress: { streak: number; best: number } | null) => {
     const target = document.getElementById('progress-ready');
@@ -234,14 +249,24 @@ function start(challenge: Challenge, retry = false) {
   }).catch(() => {});
   const begin = () => {
     daily.attempts++; saveDailyProgress(); started = true; updateAttempt(); root?.classList.remove('ready'); sound(480);
-    el('message').textContent = 'Pick a plot. Open for business.';
+    showMessage('Pick a plot. Open for business.', 6000);
     el('panel').innerHTML = `<h2>Pick a plot</h2><p>Open a shop. See who stops by.</p>${daily.plots.length ? '<button id="ghost-toggle" aria-pressed="true">Hide best-town hint</button>' : ''}`;
     document.getElementById('ghost-toggle')?.addEventListener('click', () => { showGhost = !showGhost; const button = el('ghost-toggle'); button.setAttribute('aria-pressed', String(showGhost)); button.textContent = showGhost ? 'Hide best-town hint' : 'Show best-town hint'; });
   };
   if (retry) { begin(); if (!reducedMotion) { const beat = document.createElement('div'); beat.className = 'retry-beat'; beat.textContent = '3  2  1'; root?.append(beat); window.setTimeout(() => beat.remove(), 700); } }
   else el('begin').addEventListener('click', begin);
 }
-new Phaser.Game({ type: Phaser.AUTO, parent: 'game-container', width: 430, height: 470, backgroundColor: '#e3edca', scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene: [Town] });
+const game = new Phaser.Game({ type: Phaser.AUTO, parent: 'game-container', width: Math.round(430 * pixelRatio), height: Math.round(470 * pixelRatio), backgroundColor: '#12313a', scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene: [Town] });
+if (features.compactLayout) {
+  root.classList.add('compact');
+  const observer = new ResizeObserver(entries => {
+    const bounds = entries[0]?.contentRect;
+    if (!bounds) return;
+    root.classList.toggle('wide', bounds.width >= bounds.height * 1.15);
+    game.scale.refresh();
+  });
+  observer.observe(root);
+}
 function loadDaily() {
   el('panel').innerHTML = '<h2>Preparing your town</h2><p>Loading today’s challenge…</p>';
   void fetch('/api/daily').then(response => { if (!response.ok) throw new Error(); return response.json() as Promise<Challenge>; }).then(start).catch(() => { el('panel').innerHTML = '<h2>Town unavailable</h2><p>Could not load today’s challenge.</p><button id="retry-daily">Try again</button>'; el('retry-daily').addEventListener('click', loadDaily); });

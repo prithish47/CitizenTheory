@@ -6,7 +6,8 @@
     "entrypoints": {
       "default": {
         "inline": true,
-        "entry": "splash.html"
+        "entry": "splash.html",
+        "styles": { "height": 220 }
       },
       "game": {
         "entry": "game.html"

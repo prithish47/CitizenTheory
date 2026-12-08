@@ -1,4 +1,4 @@
-type IconName = 'cup' | 'plate' | 'game' | 'coin' | 'heart' | 'bolt' | 'clock' | 'people' | 'trophy' | 'down' | 'up';
+type IconName = 'cup' | 'plate' | 'game' | 'coin' | 'heart' | 'bolt' | 'clock' | 'people' | 'trophy' | 'down' | 'up' | 'settings';
 const paths: Record<IconName, string> = {
   cup: '<path d="M4 7h11v8a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V7Zm11 2h2a3 3 0 0 1 0 6h-2M3 20h14M8 3v2m4-2v2"/>',
   plate: '<circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="3"/><path d="M2 5v14M22 5v14"/>',
@@ -11,5 +11,6 @@ const paths: Record<IconName, string> = {
   trophy: '<path d="M7 4h10v5c0 4-2 6-5 6s-5-2-5-6V4Zm0 2H4v2c0 3 2 4 4 4m9-6h3v2c0 3-2 4-4 4m-4 3v4m-4 1h8"/>',
   down: '<path d="M12 5v14m-5-5 5 5 5-5"/>',
   up: '<path d="M12 19V5m-5 5 5-5 5 5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/><circle cx="12" cy="12" r="8"/>',
 };
 export function icon(name: IconName) { return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`; }

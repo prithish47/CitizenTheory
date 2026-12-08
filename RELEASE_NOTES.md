@@ -1,5 +1,12 @@
 # CitizenTheory release notes
 
+## Round 3 — layout checkpoint
+
+- The compact layout uses the root container's aspect ratio, a fixed dock, a larger presentation-only board mapping, temporary toast messages, and a fixed result action bar. Simulation coordinates and rules are unchanged.
+- Local mocked-browser measurements show plotted areas of 100.9 CSS px at 390×844, 92.8 px at 360×640, and 151.1 px at 900×745. The board region remained stable when selecting a plot and a shop. A device-scale-2 browser produced an 860×940 backing canvas and accepted a plot tap.
+- The screenshot workflow uses mock daily, progress, and Council responses. Captures are saved under `docs/screens/round3/`; they do not establish behavior in the Reddit webview. Real-phone performance and Devvit font loading still need verification.
+- `Math.hypot` remains in `src/shared/simulation.ts`. Replacing it could change the existing outcomes, and identical replay across Chrome, iOS Safari, and Node 22 has not been demonstrated. Server-verified rankings must remain disabled until this is resolved and tested.
+
 ## Phase 1 — correctness
 
 - Shop details refresh while selected, shop bodies take tap priority, the inspector reports utility terms and availability, and the HUD shows net worth.

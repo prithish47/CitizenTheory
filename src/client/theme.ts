@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
 import type { BusinessType } from '../shared/simulation';
+import { features } from './features';
 
 // Shared colors for the hand-painted town and its interface.
 export const palette = {
@@ -66,16 +67,18 @@ export function drawBoard(scene: Phaser.Scene, key: string, scenario: number) {
     g.fillStyle(i % 4 === 0 ? p.paper : p.grassShade, i % 4 === 0 ? 0.5 : 0.24);
     g.fillCircle(x, y, i % 7 === 0 ? 2 : 1);
   }
-  for (const x of [50, 160, 270, 380]) {
+  const roadsX = features.compactLayout ? [24, 151, 279, 406] : [50, 160, 270, 380];
+  const roadsY = features.compactLayout ? [48, 178, 308, 438] : [70, 185, 300, 415];
+  for (const x of roadsX) {
     g.lineStyle(27, p.sidewalk); g.lineBetween(x, 20, x, 430);
     g.lineStyle(19, p.road); g.lineBetween(x, 20, x, 430);
     g.lineStyle(1, p.lane, 0.8); for (let y = 26; y < 430; y += 18) g.lineBetween(x, y, x, y + 7);
   }
-  for (const y of [70, 185, 300, 415]) {
+  for (const y of roadsY) {
     g.lineStyle(27, p.sidewalk); g.lineBetween(16, y, 414, y);
     g.lineStyle(19, p.road); g.lineBetween(16, y, 414, y);
     g.lineStyle(1, p.lane, 0.8); for (let x = 20; x < 410; x += 18) g.lineBetween(x, y, x + 7, y);
-    for (const x of [50, 160, 270, 380]) { g.fillStyle(p.lane, 0.85); for (let k = -6; k <= 6; k += 4) g.fillRect(x + k, y - 12, 2, 5); }
+    for (const x of roadsX) { g.fillStyle(p.lane, 0.85); for (let k = -6; k <= 6; k += 4) g.fillRect(x + k, y - 12, 2, 5); }
   }
   for (const x of [8, 401]) for (const y of [28, 200, 390]) {
     g.fillStyle(p.ink, 0.25); g.fillEllipse(x + 12, y + 27, 24, 7);
