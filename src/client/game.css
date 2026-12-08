@@ -44,3 +44,6 @@ button.active { background: #587d60; color: white; }
 #welfare span { background: #e2edd5; border-radius: 8px; padding: 5px; }
 #welfare button { flex: 0 0 auto; padding: 5px 8px; }
 .results #welfare { display: none; }
+#score-meter { display: flex; align-items: center; gap: 8px; font-size: .72rem; }
+#score-meter progress { flex: 1; height: 8px; accent-color: #587d60; }
+.results #score-meter { display: none; }
