@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import type { BusinessType } from '../shared/simulation';
 
 // Shared colors for the hand-painted town and its interface.
 export const palette = {
@@ -10,6 +11,46 @@ export const palette = {
   gold: 0xffc933, danger: 0xe5484d, success: 0x3fbf7f,
   table: 0x84583c, tableShade: 0x503426, white: 0xfff8e7,
 };
+
+export function drawIcon(g: Phaser.GameObjects.Graphics, kind: 'cup' | 'plate' | 'game' | 'coin' | 'heart' | 'bolt' | 'clock', x: number, y: number, size: number, color = palette.paper) {
+  const s = size / 20; g.lineStyle(Math.max(1.5, 2 * s), color);
+  if (kind === 'cup') { g.strokeRoundedRect(x - 7 * s, y - 5 * s, 12 * s, 10 * s, 2 * s); g.beginPath(); g.arc(x + 5 * s, y - s, 4 * s, -Math.PI / 2, Math.PI / 2); g.strokePath(); g.lineBetween(x - 8 * s, y + 7 * s, x + 7 * s, y + 7 * s); }
+  if (kind === 'plate') { g.strokeCircle(x, y, 6 * s); g.strokeCircle(x, y, 3 * s); g.lineBetween(x - 9 * s, y - 6 * s, x - 9 * s, y + 7 * s); g.lineBetween(x + 9 * s, y - 6 * s, x + 9 * s, y + 7 * s); }
+  if (kind === 'game') { g.strokeRoundedRect(x - 9 * s, y - 5 * s, 18 * s, 11 * s, 4 * s); g.lineBetween(x - 6 * s, y, x - 2 * s, y); g.lineBetween(x - 4 * s, y - 2 * s, x - 4 * s, y + 2 * s); g.strokeCircle(x + 4 * s, y, s); }
+  if (kind === 'coin') { g.strokeCircle(x, y, 7 * s); g.lineBetween(x, y - 4 * s, x, y + 4 * s); }
+  if (kind === 'heart') { g.beginPath(); g.moveTo(x, y + 7 * s); g.lineTo(x - 7 * s, y); g.arc(x - 4 * s, y - 2 * s, 3 * s, Math.PI, 0); g.arc(x + 4 * s, y - 2 * s, 3 * s, Math.PI, 0); g.lineTo(x, y + 7 * s); g.strokePath(); }
+  if (kind === 'bolt') { g.beginPath(); g.moveTo(x + s, y - 8 * s); g.lineTo(x - 5 * s, y + s); g.lineTo(x, y + s); g.lineTo(x - s, y + 8 * s); g.lineTo(x + 6 * s, y - 2 * s); g.lineTo(x + s, y - 2 * s); g.strokePath(); }
+  if (kind === 'clock') { g.strokeCircle(x, y, 7 * s); g.lineBetween(x, y, x, y - 4 * s); g.lineBetween(x, y, x + 4 * s, y + 2 * s); }
+}
+
+export function makeShopTexture(scene: Phaser.Scene, type: BusinessType, busy: boolean) {
+  const g = scene.make.graphics({ x: 0, y: 0 }); const p = palette;
+  const body = type === 'cafe' ? p.cafe : type === 'restaurant' ? p.restaurant : p.arcade;
+  const shade = type === 'cafe' ? p.cafeShade : type === 'restaurant' ? p.restaurantShade : p.arcadeShade;
+  g.fillStyle(p.ink, 0.25); g.fillRoundedRect(5, 15, 76, 62, 7);
+  g.fillStyle(shade); g.fillRoundedRect(2, 13, 76, 62, 6);
+  g.lineStyle(2, p.ink); g.strokeRoundedRect(2, 13, 76, 62, 6);
+  g.fillStyle(body); g.fillRoundedRect(2, 5, 76, 59, 6); g.strokeRoundedRect(2, 5, 76, 59, 6);
+  g.lineStyle(2, p.paper, 0.45); g.lineBetween(7, 10, 72, 10);
+  if (type === 'cafe') {
+    g.fillStyle(p.paper); g.fillRect(6, 14, 68, 12);
+    g.fillStyle(p.cafeShade); for (let i = 0; i < 5; i++) g.fillRect(6 + i * 14, 14, 7, 12);
+    g.fillStyle(p.ink); g.fillRect(11, 59, 2, 10); g.fillRect(66, 59, 2, 10);
+    g.fillStyle(p.white); g.fillCircle(12, 60, 6); g.fillCircle(67, 60, 6);
+    g.lineStyle(1, p.ink); g.strokeCircle(12, 60, 6); g.strokeCircle(67, 60, 6);
+    g.fillStyle(p.cafe); g.fillTriangle(12, 54, 12, 60, 6, 60); g.fillTriangle(67, 54, 67, 60, 61, 60);
+  } else if (type === 'restaurant') {
+    g.fillStyle(p.roof); g.fillTriangle(0, 18, 40, 0, 80, 18); g.lineStyle(2, p.ink); g.beginPath(); g.moveTo(0, 18); g.lineTo(40, 0); g.lineTo(80, 18); g.closePath(); g.strokePath();
+    g.fillStyle(p.ink); g.fillRect(57, 2, 9, 10); g.fillStyle(p.roof); g.fillRect(59, 1, 5, 10);
+  } else {
+    g.fillStyle(p.magenta); g.fillRoundedRect(5, 8, 70, 12, 4); g.lineStyle(2, p.cyan); g.strokeRoundedRect(6, 9, 68, 10, 3);
+  }
+  g.fillStyle(busy ? p.gold : p.road); g.fillRoundedRect(10, 31, 19, 19, 2); g.fillRoundedRect(51, 31, 19, 19, 2);
+  g.lineStyle(1, p.ink); g.strokeRoundedRect(10, 31, 19, 19, 2); g.strokeRoundedRect(51, 31, 19, 19, 2);
+  g.fillStyle(p.ink); g.fillRoundedRect(32, 37, 16, 27, 2); g.fillStyle(p.paper); g.fillCircle(44, 51, 1.5);
+  g.fillStyle(p.ink); g.fillCircle(40, 26, 10); drawIcon(g, type === 'cafe' ? 'cup' : type === 'restaurant' ? 'plate' : 'game', 40, 26, 15);
+  g.generateTexture(`shop-${type}-${busy ? 'busy' : 'open'}`, 84, 80); g.destroy();
+}
 
 export function drawBoard(scene: Phaser.Scene, key: string) {
   const g = scene.make.graphics({ x: 0, y: 0 });

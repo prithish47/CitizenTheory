@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { showToast } from '@devvit/web/client';
 import { businesses, plotPosition, Simulation } from '../shared/simulation';
-import { drawBoard, palette } from './theme';
+import { drawBoard, drawIcon, makeShopTexture, palette } from './theme';
 import type { Challenge, Choice } from '../shared/simulation';
 
 const root = document.getElementById('app');
@@ -9,6 +9,7 @@ if (!root) throw new Error('Missing app');
 root.innerHTML = `<header><div><small>CITIZENTHEORY</small><h1 id="scenario">Loading town…</h1><p id="effect"></p><p>Earn money and keep everyone fed, rested and entertained.</p></div><div class="stats"><b id="money">Cash $700</b><b id="worth">Net worth $700</b><b id="time">2:00</b></div></header><div id="welfare" aria-label="Citizen welfare"><span id="food">🍽️ —</span><span id="energy">☕ —</span><span id="fun">🎮 —</span><button id="motion" aria-pressed="false">Reduce motion</button><button id="sound" aria-pressed="false">Sound on</button></div><div id="score-meter"><span id="score-label">Score 100</span><progress id="score-progress" max="500" value="100" aria-label="Projected score"></progress></div><div id="game-container" role="img" aria-label="Town with nine buildable plots and moving citizens"></div><div id="message" role="status">Loading today’s town…</div><section id="panel"><h2>Preparing your town</h2><p>Loading today’s challenge…</p></section>`;
 const el = (id: string) => { const node = document.getElementById(id); if (!node) throw new Error(`Missing ${id}`); return node; };
 const names: Record<Choice, string> = { wages: 'Higher wages', entertainment: 'More entertainment demand', construction: 'Lower construction costs' };
+const citizenNames = ['Mira', 'Ari', 'Bea', 'Ravi', 'Tess', 'Omar', 'Jun', 'Nia', 'Leo', 'Ivy'];
 const effects: Record<Choice, string> = { wages: 'Citizens earn 25% more wages.', entertainment: 'Entertainment demand grows 25% faster.', construction: 'Businesses cost 15% less to build.' };
 function rating(score: number) { return score >= 405 ? 'Gold' : score >= 380 ? 'Silver' : score >= 240 ? 'Bronze' : 'Keep building'; }
 let sim: Simulation;
@@ -42,25 +43,34 @@ el('motion').addEventListener('click', () => { reducedMotion = !reducedMotion; u
 class Town extends Phaser.Scene {
   graphics!: Phaser.GameObjects.Graphics;
   plotLabels: Phaser.GameObjects.Text[] = [];
+  queueLabels: Phaser.GameObjects.Text[] = [];
   citizenLabels: Phaser.GameObjects.Text[] = [];
   coinLabels: Phaser.GameObjects.Text[] = [];
+  shopSprites: Phaser.GameObjects.Image[] = [];
+  citizenPositions = Array.from({ length: 30 }, () => ({ x: 0, y: 0 }));
+  citizenVisible = Array<boolean>(30).fill(false);
+  renderedShops = Array<boolean>(9).fill(false);
   seenSales = Array<number>(9).fill(0);
   constructor() { super('Town'); }
   create() {
     // The UI calls the active scene when a replay begins.
     // eslint-disable-next-line @typescript-eslint/no-this-alias
-    town = this; drawBoard(this, 'town-board'); this.add.image(215, 235, 'town-board'); this.graphics = this.add.graphics();
+    town = this; drawBoard(this, 'town-board'); this.add.image(215, 235, 'town-board');
+    for (const type of ['cafe', 'restaurant', 'arcade'] as const) { makeShopTexture(this, type, false); makeShopTexture(this, type, true); }
+    for (let i = 0; i < 9; i++) { const p = plotPosition(i); this.shopSprites.push(this.add.image(p.x, p.y - 2, 'shop-cafe-open').setVisible(false)); }
+    this.graphics = this.add.graphics();
     for (let i = 0; i < 9; i++) {
       const p = plotPosition(i);
       this.plotLabels.push(this.add.text(p.x, p.y, '', { fontFamily: 'Barlow Condensed', fontSize: '14px', color: '#fff8e7', align: 'center', fontStyle: 'bold', stroke: '#2a1a14', strokeThickness: 3 }).setOrigin(0.5));
+      this.queueLabels.push(this.add.text(p.x + 33, p.y - 28, '', { fontFamily: 'Barlow Condensed', fontSize: '12px', color: '#2a1a14', fontStyle: 'bold' }).setOrigin(0.5).setVisible(false));
       this.coinLabels.push(this.add.text(p.x, p.y - 35, '', { fontFamily: 'Arial', fontSize: '16px', color: '#355d37', fontStyle: 'bold', stroke: '#fff7e5', strokeThickness: 3 }).setOrigin(0.5).setVisible(false));
     }
     for (let i = 0; i < 30; i++) this.citizenLabels.push(this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '12px', backgroundColor: '#fff9e8' }).setOrigin(0.5));
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!sim || finished || !started) return;
       for (const shop of sim.shops) { const p = plotPosition(shop.plot); if (Math.abs(pointer.worldX - p.x) < 46 && Math.abs(pointer.worldY - p.y) < 45) { showPlot(shop.plot); return; } }
-      const citizen = sim.citizens.map(c => ({ c, d: Math.hypot(c.x - pointer.worldX, c.y - pointer.worldY) })).sort((a, b) => a.d - b.d || a.c.id - b.c.id)[0];
-      if (citizen && citizen.d < 20) { selectedPlot = null; const c = citizen.c; const commitment = c.state === 'walking' && sim.tick < c.commitment ? ` Committed to this destination for ${c.commitment - sim.tick} more ticks.` : ''; el('panel').innerHTML = `<h2>Citizen ${c.id + 1}</h2><p>${c.state} · Wallet $${c.wallet}</p><p>${c.reason}${commitment}</p><p>Hunger ${Math.round(c.needs[0]!)} · Energy need ${Math.round(c.needs[1]!)} · Fun need ${Math.round(c.needs[2]!)}</p>`; return; }
+      const citizen = sim.citizens.filter(c => this.citizenVisible[c.id]).map(c => ({ c, d: Math.hypot(this.citizenPositions[c.id]!.x - pointer.worldX, this.citizenPositions[c.id]!.y - pointer.worldY) })).sort((a, b) => a.d - b.d || a.c.id - b.c.id)[0];
+      if (citizen && citizen.d < 20) { selectedPlot = null; const c = citizen.c; const commitment = c.state === 'walking' && sim.tick < c.commitment ? ` Committed to this destination for ${c.commitment - sim.tick} more ticks.` : ''; const trait = c.frugality > 1.1 ? 'Careful spender' : 'Easygoing spender'; el('panel').innerHTML = `<h2>${citizenNames[c.id % citizenNames.length]} · ${trait}</h2><p>${c.state} · Wallet $${c.wallet}</p><p>${c.reason}${commitment}</p><p>Hunger ${Math.round(c.needs[0]!)} · Energy need ${Math.round(c.needs[1]!)} · Fun need ${Math.round(c.needs[2]!)}</p>`; return; }
       for (let i = 0; i < 9; i++) { const p = plotPosition(i); if (Math.abs(pointer.worldX - p.x) < 45 && Math.abs(pointer.worldY - p.y) < 45) { showPlot(i); break; } }
     });
   }
@@ -93,12 +103,16 @@ class Town extends Phaser.Scene {
     const g = this.graphics; g.clear();
     for (let i = 0; i < 9; i++) {
       const p = plotPosition(i); const shop = sim.shops.find(s => s.plot === i); const label = this.plotLabels[i]!;
-      g.fillStyle(palette.ink, 0.24); g.fillRoundedRect(p.x - 40, p.y - 32, 84, 72, 8);
-      g.fillStyle(shop ? businesses[shop.type].color : palette.grass); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 72, 8);
+      const sprite = this.shopSprites[i]!;
       if (shop) {
-        g.fillStyle(shop.type === 'cafe' ? 0x9a534b : shop.type === 'restaurant' ? 0x986e36 : 0x554a8b); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 14, 5);
-        g.fillStyle(0x453c38); g.fillRoundedRect(p.x - 10, p.y + 9, 20, 27, 3);
-        label.setText(`${{ cafe: '☕', restaurant: '🍽', arcade: '🎮' }[shop.type]}\n$${businesses[shop.type].prices[shop.tier]} · ${shop.active ? 'BUSY' : 'OPEN'}\n${shop.queue.length} waiting`);
+        sprite.setVisible(true); const texture = `shop-${shop.type}-${shop.active ? 'busy' : 'open'}`; if (sprite.texture.key !== texture) sprite.setTexture(texture);
+        if (!this.renderedShops[i]) { this.renderedShops[i] = true; if (!reducedMotion) { sprite.setScale(0.7, 1.25); this.tweens.add({ targets: sprite, scaleX: 1, scaleY: 1, duration: 220, ease: 'Back.Out' }); } }
+        const status = sim.cash < businesses[shop.type].operating && !shop.active ? 'CLOSED' : shop.active ? 'BUSY' : 'OPEN';
+        const caption = `$${businesses[shop.type].prices[shop.tier]} ${status}`;
+        g.fillStyle(palette.ink); g.fillRoundedRect(p.x - 29, p.y + 24, 58, 16, 4);
+        this.queueLabels[i]!.setText(String(shop.queue.length)).setVisible(shop.queue.length > 0);
+        if (shop.queue.length) { g.fillStyle(palette.gold); g.fillCircle(p.x + 33, p.y - 28, 8); g.lineStyle(1, palette.ink); g.strokeCircle(p.x + 33, p.y - 28, 8); }
+        if (label.text !== caption) label.setText(caption); label.setPosition(p.x, p.y + 31).setFontSize(12); sprite.setAlpha(status === 'CLOSED' ? 0.55 : 1);
         if (shop.active) { g.lineStyle(3, 0x3f7454); g.beginPath(); g.arc(p.x + 27, p.y - 24, 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - shop.active.remaining / businesses[shop.type].duration)); g.strokePath(); }
         if (shop.served > this.seenSales[i]!) {
           const revenue = shop.revenue; const previous = Number(this.coinLabels[i]!.getData('revenue') ?? 0); const coin = this.coinLabels[i]!;
@@ -106,20 +120,30 @@ class Town extends Phaser.Scene {
           coin.setData('revenue', revenue); this.seenSales[i] = shop.served;
         }
       } else {
+        sprite.setVisible(false); this.queueLabels[i]!.setVisible(false); this.renderedShops[i] = false;
+        g.fillStyle(palette.ink, 0.24); g.fillRoundedRect(p.x - 40, p.y - 32, 84, 72, 8);
+        g.fillStyle(palette.grass); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 72, 8);
         g.lineStyle(2, palette.paper, 0.85); for (let x = p.x - 34; x < p.x + 34; x += 12) { g.lineBetween(x, p.y - 32, x + 6, p.y - 32); g.lineBetween(x, p.y + 23, x + 6, p.y + 23); } for (let y = p.y - 25; y < p.y + 20; y += 12) { g.lineBetween(p.x - 34, y, p.x - 34, y + 6); g.lineBetween(p.x + 34, y, p.x + 34, y + 6); }
-        label.setText('+').setFontSize(!reducedMotion && sim.shops.length === 0 && i === 0 && Math.floor(this.time.now / 600) % 2 === 0 ? 38 : 30);
+        if (label.text !== '+') label.setText('+'); label.setPosition(p.x, p.y).setFontSize(!reducedMotion && sim.shops.length === 0 && i === 0 && Math.floor(this.time.now / 600) % 2 === 0 ? 38 : 30);
       }
-      if (shop) label.setFontSize(14);
     }
     for (const c of sim.citizens) {
       let x = c.x; let y = c.y;
-      if (c.state === 'waiting') { const shop = sim.shops.find(s => s.plot === c.target); const index = shop?.queue.findIndex(entry => entry.id === c.id) ?? -1; if (shop && index >= 0) { const p = plotPosition(shop.plot); x = p.x + 19 + index * 9; y = p.y + 35; } }
-      if (c.state === 'service') { this.citizenLabels[c.id]!.setVisible(false); continue; }
+      if (c.state === 'waiting') { const shop = sim.shops.find(s => s.plot === c.target); const index = shop?.queue.findIndex(entry => entry.id === c.id) ?? -1; if (shop && index >= 0) { const p = plotPosition(shop.plot); x = p.x + 20 + index * 13; y = p.y + 43; } }
+      const indoors = c.state === 'idle' && Math.abs(c.x - c.homeX) < 2 && Math.abs(c.y - c.homeY) < 2;
+      this.citizenVisible[c.id] = c.state !== 'service' && !indoors;
+      if (!this.citizenVisible[c.id]) { this.citizenLabels[c.id]!.setVisible(false); continue; }
+      this.citizenPositions[c.id]!.x = x; this.citizenPositions[c.id]!.y = y;
       const sway = reducedMotion ? 0 : Math.sin(this.time.now / 250 + c.id) * (c.state === 'walking' ? 2 : 0.7);
       if (!reducedMotion && (rings.get(c.id) ?? 0) > sim.tick && c.target !== null) { const destination = plotPosition(c.target); g.lineStyle(2, 0xf5b746); g.strokeCircle(x, y, 12); g.lineBetween(x, y, x + (destination.x - x) * 0.15, y + (destination.y - y) * 0.15); }
-      g.fillStyle(0x363d40, 0.2); g.fillCircle(x + 1, y + 5, 7); g.fillStyle([0x5d7e8c, 0xc06d5a, 0xe1a348, 0x78669a][c.id % 4]!); g.fillCircle(x, y + sway, 7); g.fillStyle(0xffe1bf); g.fillCircle(x, y - 5 + sway, 4);
-      const need = Math.max(...c.needs); const bubble = c.wallet < 4 ? '💰' : need > 75 ? ['🍽', '☕', '🎮'][c.needs.indexOf(need)] ?? '' : '';
-      this.citizenLabels[c.id]!.setVisible(Boolean(bubble)).setText(bubble).setPosition(x, y - 18 + sway);
+      g.fillStyle(palette.ink, 0.2); g.fillEllipse(x + 2, y + 8, 15, 6);
+      g.lineStyle(2, palette.ink); g.fillStyle([palette.cafe, palette.restaurant, palette.arcade, palette.grassShade][c.id % 4]!); g.fillRoundedRect(x - 6, y - 2 + sway, 12, 11, 4); g.strokeRoundedRect(x - 6, y - 2 + sway, 12, 11, 4);
+      g.fillStyle(palette.paper); g.fillCircle(x, y - 5 + sway, 5); g.strokeCircle(x, y - 5 + sway, 5);
+      if (c.id % 3 === 0) { g.fillStyle(palette.ink); g.fillRect(x - 5, y - 10 + sway, 10, 3); }
+      if (c.id % 4 === 0) { g.fillStyle(palette.gold); g.fillCircle(x + 6, y + 3 + sway, 2); }
+      const need = Math.max(...c.needs); const bubble = c.wallet < 4 ? 'coin' : need > 75 && c.id % 2 === 0 ? (['plate', 'cup', 'game'] as const)[c.needs.indexOf(need)] : undefined;
+      this.citizenLabels[c.id]!.setVisible(false);
+      if (bubble) { g.fillStyle(palette.paper); g.fillCircle(x, y - 22 + sway, 8); g.lineStyle(1, palette.ink); g.strokeCircle(x, y - 22 + sway, 8); drawIcon(g, bubble, x, y - 22 + sway, 13, palette.ink); }
     }
   }
 }
