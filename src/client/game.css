@@ -66,6 +66,8 @@ header p { color:#dccfb7; }
 .stats b { background:#284a45; color:var(--paper); border:1px solid #ad9b70; box-shadow:0 3px 0 #0c2425; }
 #game-container { filter:drop-shadow(0 10px 8px #071c1c88); }
 #message { color:#f4d78d; }
+#message.event { position:absolute; z-index:4; top:24%; left:12%; right:12%; color:var(--ink); background:var(--coin); border:2px solid var(--ink); border-radius:6px; padding:5px; font:700 1rem 'Barlow Condensed',sans-serif; animation:event-in .25s ease-out; }
+@keyframes event-in { from { transform:translateY(-10px) scale(.95); opacity:0; } to { transform:translateY(0) scale(1); opacity:1; } }
 #panel { background:var(--paper); color:var(--ink); border:2px solid #a78350; border-radius:12px; box-shadow:0 5px 0 #735239; }
 button { background:#e9b23a; border:2px solid var(--ink); color:var(--ink); box-shadow:0 3px 0 #825c26; font-size:1rem; font-weight:700; transition:transform 100ms ease,box-shadow 100ms ease; }
 button:active { transform:translateY(3px); box-shadow:0 0 0 #825c26; }

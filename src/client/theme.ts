@@ -52,7 +52,7 @@ export function makeShopTexture(scene: Phaser.Scene, type: BusinessType, busy: b
   g.generateTexture(`shop-${type}-${busy ? 'busy' : 'open'}`, 84, 80); g.destroy();
 }
 
-export function drawBoard(scene: Phaser.Scene, key: string) {
+export function drawBoard(scene: Phaser.Scene, key: string, scenario: number) {
   const g = scene.make.graphics({ x: 0, y: 0 });
   const p = palette;
   g.fillStyle(p.tableShade); g.fillRoundedRect(0, 8, 430, 462, 16);
@@ -95,6 +95,22 @@ export function drawBoard(scene: Phaser.Scene, key: string) {
   for (const [x, y] of [[24, 110], [405, 250], [24, 280], [405, 380]]) {
     g.fillStyle(p.ink); g.fillRoundedRect(x! - 6, y!, 12, 5, 2); g.fillRect(x! - 5, y! + 4, 2, 4); g.fillRect(x! + 3, y! + 4, 2, 4);
     g.fillStyle(p.cafeLight); g.fillRect(x! - 5, y! + 1, 10, 2);
+  }
+  if (scenario === 0) {
+    // Student Town has strings of warm lights and paper notices.
+    g.lineStyle(1, p.ink); g.lineBetween(60, 24, 365, 24);
+    for (let x = 70; x < 365; x += 22) { g.fillStyle(p.gold); g.fillCircle(x, 27, 2); }
+    g.fillStyle(p.paper); g.fillRect(15, 238, 12, 15); g.lineStyle(1, p.ink); g.strokeRect(15, 238, 12, 15);
+  } else if (scenario === 1) {
+    // Tourist Town has a little bus stop and balloon clusters.
+    g.fillStyle(p.paper); g.fillRoundedRect(165, 28, 98, 29, 4); g.lineStyle(2, p.ink); g.strokeRoundedRect(165, 28, 98, 29, 4);
+    g.fillStyle(p.cafe); g.fillRect(169, 34, 90, 9); g.fillStyle(p.road); g.fillCircle(178, 56, 4); g.fillCircle(248, 56, 4);
+    for (const x of [300, 311, 322]) { g.fillStyle(x === 311 ? p.gold : p.cafe); g.fillCircle(x, 34 + x % 3, 5); g.lineStyle(1, p.ink); g.lineBetween(x, 39, x - 2, 53); }
+  } else {
+    // Recession adds subdued notices and sparse rain marks.
+    g.fillStyle(p.sidewalk); g.fillRect(180, 28, 70, 25); g.lineStyle(2, p.ink); g.strokeRect(180, 28, 70, 25);
+    g.lineBetween(186, 34, 244, 48); g.lineBetween(244, 34, 186, 48);
+    g.lineStyle(1, p.paper, 0.6); for (let x = 72; x < 365; x += 24) g.lineBetween(x, 27, x - 3, 34);
   }
   g.generateTexture(key, 430, 470); g.destroy();
 }
