@@ -85,19 +85,27 @@ export class Simulation {
   }
   private decide(c: Citizen) {
     let best = -Infinity; let chosen: Shop | null = null; let explanation = '';
+    let unavailable = 'There are no businesses yet.';
+    const alternatives: { shop: Shop; price: number; travel: number; utility: number }[] = [];
     for (const shop of this.shops) {
       const spec = businesses[shop.type]; const price = spec.prices[shop.tier]!;
-      if (price > c.wallet || shop.queue.length >= 3) continue;
+      if (price > c.wallet) { unavailable = `Cannot afford ${spec.name}: $${price} with $${c.wallet} available.`; continue; }
+      if (shop.queue.length >= 3) { unavailable = `${spec.name} has a full queue.`; continue; }
       const pos = plotPosition(shop.plot); const travel = Math.hypot(pos.x - c.x, pos.y - c.y) / 8;
       const wait = (shop.active?.remaining ?? 0) + shop.queue.length * spec.duration;
       const benefit = spec.relief.reduce((sum, relief, i) => sum + c.needs[i]! * relief / 100, 0) * c.preferences[['cafe', 'restaurant', 'arcade'].indexOf(shop.type)]!;
       const utility = benefit - 2.5 * price * c.frugality - 0.5 * travel - 0.75 * wait;
-      if (utility > best) { best = utility; chosen = shop; explanation = `Need benefit ${benefit.toFixed(0)}, price $${price}, travel ${Math.round(travel)} ticks, wait ${wait} ticks.`; }
+      alternatives.push({ shop, price, travel, utility });
+      if (utility > best) { best = utility; chosen = shop; explanation = `${spec.name}: need benefit ${benefit.toFixed(1)}, price penalty ${(2.5 * price * c.frugality).toFixed(1)} ($${price}), travel penalty ${(0.5 * travel).toFixed(1)} (${travel.toFixed(1)} ticks), wait penalty ${(0.75 * wait).toFixed(1)} (${wait} ticks). Utility ${utility.toFixed(1)}.`; }
     }
     if (chosen && best > 0 && (c.target === null || c.target === chosen.plot || best > this.utilityForCurrent(c) + 3)) {
+      const winner = chosen;
+      const alternative = alternatives.filter(option => option.shop !== winner).sort((a, b) => a.travel - b.travel || a.shop.plot - b.shop.plot)[0];
+      if (alternative) explanation += ` Compared with ${businesses[alternative.shop.type].name} at plot ${alternative.shop.plot + 1}, utility is ${(best - alternative.utility).toFixed(1)} higher; it costs $${alternative.price} and is ${alternative.travel.toFixed(1)} ticks away.`;
       if (c.target !== chosen.plot) c.commitment = this.tick + 4;
       c.target = chosen.plot; c.state = 'walking'; c.reason = explanation;
-    } else if (!chosen || best <= 0) { c.target = null; c.state = 'idle'; c.reason = 'No affordable attractive shop is available.'; }
+    } else if (!chosen || best <= 0) { c.target = null; c.state = 'idle'; c.reason = chosen ? `No shop has positive utility. Best option: ${explanation}` : unavailable; }
+    else { c.reason = `Staying with the current destination. The alternative must beat it by more than 3 utility points. Best alternative: ${explanation}`; }
   }
   private utilityForCurrent(c: Citizen) {
     const shop = this.shops.find(s => s.plot === c.target); if (!shop) return -Infinity;

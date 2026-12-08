@@ -34,3 +34,9 @@ button.active { background: #587d60; color: white; }
   width: 100%;
   height: auto;
 }
+
+#app { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.stats { flex-wrap: wrap; justify-content: flex-end; }
+#app.results { overflow-y: auto; }
+.results header, .results #game-container, .results #message { display: none; }
+.results #panel { flex: 1; max-height: none; overflow: visible; }

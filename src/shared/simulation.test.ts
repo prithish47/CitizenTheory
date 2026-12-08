@@ -19,3 +19,17 @@ test('identical actions replay identically and preserve money and queue invarian
   }
   deepStrictEqual(games[0], games[1]);
 });
+
+test('citizen explanations distinguish affordability and utility', () => {
+  const game = new Simulation({ date: '2026-12-07', seed: 123, scenario: 0, modifier: 'wages' });
+  ok(game.build(0, 'arcade'));
+  const citizen = game.citizens[0]!;
+  citizen.wallet = 1;
+  for (let i = 0; i < 4; i++) game.step();
+  ok(citizen.reason.includes('Cannot afford'));
+  citizen.wallet = 100;
+  citizen.needs = [0, 0, 0];
+  for (let i = 0; i < 4; i++) game.step();
+  ok(citizen.reason.includes('No shop has positive utility'));
+  ok(citizen.reason.includes('price penalty'));
+});
