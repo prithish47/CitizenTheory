@@ -17,7 +17,7 @@
 .compact .settings[open] > div { position:absolute; z-index:9; top:42px; left:0; display:flex; background:var(--table); border:1px solid #b9a16b; border-radius:8px; padding:4px; }
 .compact .settings button { min-width:88px; }
 .compact #score-meter { grid-area:subbar; justify-self:end; align-self:center; width:40%; z-index:1; }
-.compact #score-label { font-size:.7rem; white-space:nowrap; }
+.compact #score-label { font-size:.7rem; white-space:nowrap; max-width:80px; overflow:hidden; text-overflow:ellipsis; }
 .compact #game-container { grid-area:board; min-width:0; min-height:0; width:100%; height:100%; }
 .compact #panel { grid-area:dock; width:100%; height:104px; max-height:104px; padding:7px 10px; overflow:auto; }
 .compact #panel h2 { font-size:1rem; margin:0 0 2px; }
@@ -39,3 +39,17 @@
 #app.compact.results .result-actions button { min-height:48px; }
 #app.compact.results #share { flex:.65; }
 #app.reduce-motion *, #app.reduce-motion *::before, #app.reduce-motion *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+#rival-marker { position:absolute; top:-10px; transform:translateX(-50%); color:var(--coin); font-size:.62rem; white-space:nowrap; }
+.compact #gossip { position:absolute; z-index:4; left:10px; right:10px; bottom:116px; display:flex; flex-direction:column; align-items:flex-start; pointer-events:none; }
+.compact #gossip button { pointer-events:auto; flex:none; display:block; max-width:100%; height:44px; min-height:44px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; background:#f4e9d2; font-size:.85rem; text-align:left; }
+.compact #gossip button[hidden], .compact #gossip button:nth-child(n+3) { display:none; }
+.compact.wide #gossip { position:static; grid-column:2; grid-row:3; align-self:start; margin-top:8px; }
+.compact.wide #gossip button:nth-child(n+3):not([hidden]) { display:block; }
+.compact.results #gossip, .compact.ready #gossip { display:none; }
+.rival-grid { display:grid; grid-template-columns:repeat(3, 30px); gap:3px; margin:8px 0; }
+.rival-grid span { display:grid; place-items:center; height:30px; background:#d9c59d; border:1px solid #8c6a41; border-radius:4px; }
+.star-row { display:inline-flex; gap:2px; align-items:center; color:#b79c70; }
+.star { display:inline-flex; }
+.star.earned { color:var(--coin); }
+.star.earned svg { fill:currentColor; }
+#stars-ready, #stars-result { display:flex; gap:4px; align-items:center; font-size:.75rem; }

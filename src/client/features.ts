@@ -1,9 +1,9 @@
 // A feature stays disabled until its acceptance checks have passed.
 export const features = {
   compactLayout: true,
-  gossip: false,
-  rival: false,
-  stars: false,
+  gossip: true,
+  rival: true,
+  stars: true,
   leaderboard: false,
   socialProof: false,
   timeline: false,

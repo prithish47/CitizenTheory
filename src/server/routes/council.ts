@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { context, redis } from '@devvit/web/server';
 import type { Choice, Challenge } from '../../shared/simulation';
+import { serverFeatures } from '../features';
+import { countStars, mergeStarMasks } from '../../shared/stars';
 
 export const council = new Hono();
 const choices: Choice[] = ['wages', 'entertainment', 'construction'];
@@ -27,6 +29,30 @@ async function challenge(day: string): Promise<Challenge> {
 }
 council.get('/daily', async c => { try { return c.json(await challenge(date())); } catch { return c.json({ error: 'Challenge unavailable' }, 503); } });
 council.get('/council', async c => { const day = date(); const votes = await redis.hGetAll(ballotKey(day)); const user = context.userId; const vote = user ? votes[user] : undefined; return c.json({ date: day, counts: countsFor(votes), choice: choices.find(choice => choice === vote) ?? null }); });
+council.get('/stars', async c => {
+  if (!serverFeatures.stars) return c.json({ error: 'Stars unavailable' }, 404);
+  const user = context.userId; if (!user) return c.json({ mask: 0, total: 0, authenticated: false });
+  const day = c.req.query('date');
+  if (day !== date() && day !== date(-1)) return c.json({ error: 'Invalid day' }, 400);
+  const stored = await redis.hGetAll(`stars:${user}`);
+  return c.json({ mask: Number(stored[day] ?? 0), total: Object.values(stored).reduce((sum, value) => sum + countStars(Number(value)), 0), authenticated: true });
+});
+council.post('/stars', async c => {
+  if (!serverFeatures.stars) return c.json({ error: 'Stars unavailable' }, 404);
+  const user = context.userId; if (!user) return c.json({ error: 'Sign in' }, 401);
+  const input: unknown = await c.req.json().catch(() => null);
+  if (!input || typeof input !== 'object' || !('date' in input) || !('mask' in input) || (input.date !== date() && input.date !== date(-1)) || typeof input.mask !== 'number' || !Number.isInteger(input.mask) || input.mask < 0 || input.mask > 7) return c.json({ error: 'Invalid stars' }, 400);
+  const day = input.date; const mask = input.mask; const key = `stars:${user}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const tx = await redis.watch(key);
+    try {
+      const votes = await redis.hGetAll(key); const combined = mergeStarMasks(Number(votes[day] ?? 0), mask);
+      await tx.multi(); await tx.hSet(key, { [day]: String(combined) });
+      if ((await tx.exec()).length) return c.json({ mask: combined });
+    } catch { try { await tx.unwatch(); } catch { /* Already closed. */ } }
+  }
+  return c.json({ error: 'Try again' }, 503);
+});
 council.get('/progress', async c => {
   const user = context.userId;
   if (!user) return c.json({ streak: 0, best: 0 });

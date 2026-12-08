@@ -17,16 +17,33 @@ server.listen(4178, '127.0.0.1', async () => {
   const output = process.argv[2] || path.join(process.env.TEMP, 'citizentheory-art-review');
   fs.mkdirSync(output, { recursive: true });
   try {
-    for (const [width, height] of [[390, 844], [360, 640], [900, 745], [1280, 800]]) {
+    const sizes = process.argv.includes('--one') ? [[390, 844]] : [[390, 844], [360, 640], [900, 745], [1280, 800]];
+    for (const [width, height] of sizes) {
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
       await page.route('**/api/daily', route => route.fulfill({ json: { date: '2026-12-08', seed: 123, scenario: 0, modifier: 'wages' } }));
       await page.route('**/api/progress', route => route.fulfill({ json: { streak: 3, best: 412 } }));
+      let savedStarMask = 0;
+      await page.route('**/api/stars**', route => {
+        if (route.request().method() === 'POST') {
+          const input = route.request().postDataJSON();
+          if (input.date !== '2026-12-08' || !Number.isInteger(input.mask) || input.mask < 0 || input.mask > 7) return route.fulfill({ status: 400 });
+          savedStarMask |= input.mask;
+          return route.fulfill({ json: { mask: savedStarMask } });
+        }
+        return route.fulfill({ json: { mask: savedStarMask, total: 0, authenticated: true } });
+      });
       await page.route('**/api/council', route => route.fulfill({ json: { date: '2026-12-08', counts: { wages: 1, entertainment: 3, construction: 2 }, choice: 'entertainment' } }));
       page.on('pageerror', error => console.log(`${width}x${height} PAGE ERROR ${error.message}`));
       await page.goto('http://127.0.0.1:4178/splash.html'); await page.screenshot({ path: path.join(output, `${width}x${height}-splash.png`) });
       await page.clock.install();
       await page.goto('http://127.0.0.1:4178/game.html');
       await page.waitForSelector('#begin', { timeout: 15000 }); await page.clock.runFor(500);
+      if (await page.locator('#stars-ready').count()) console.log(`${width}x${height}: daily stars rendered`);
+      const rivalReady = page.locator('#rival-ready');
+      if (await rivalReady.count()) {
+        await rivalReady.filter({ hasText: "Today's rival:" }).waitFor({ timeout: 10000 });
+        console.log(`${width}x${height}: rival worker completed`);
+      }
       await page.screenshot({ path: path.join(output, `${width}x${height}-ready.png`) });
       await page.click('#begin'); await page.clock.runFor(1000); await page.screenshot({ path: path.join(output, `${width}x${height}-empty.png`) });
       const canvas = page.locator('canvas'); const box = await canvas.boundingBox();
@@ -39,6 +56,13 @@ server.listen(4178, '127.0.0.1', async () => {
       const changed = ['x', 'y', 'width', 'height'].some(key => Math.abs(boardBefore[key] - boardSelected[key]) > 1);
       console.log(`${width}x${height}: canvas ${box.width.toFixed(1)}x${box.height.toFixed(1)}, plot ${(116 * box.width / 430).toFixed(1)} CSS px, board ${changed ? 'MOVED' : 'stable'}`);
       await page.click('[data-build="cafe"]'); await page.clock.runFor(4000);
+      const gossipLine = page.locator('#gossip button:not([hidden]):not([disabled])').first();
+      if (await gossipLine.count()) {
+        await gossipLine.click();
+        const selectedFromGossip = (await page.locator('#panel').textContent()).includes('spender');
+        console.log(`${width}x${height}: gossip tap ${selectedFromGossip ? 'selected a citizen' : 'FAILED'}`);
+        await page.clock.runFor(700);
+      }
       // Repeat the exact deterministic actions to locate a visible pedestrian.
       const { Simulation } = await import('../src/shared/simulation.ts');
       const game = new Simulation({ date: '2026-12-08', seed: 123, scenario: 0, modifier: 'wages' });
@@ -66,6 +90,14 @@ server.listen(4178, '127.0.0.1', async () => {
       await page.clock.runFor(42000); await page.screenshot({ path: path.join(output, `${width}x${height}-lunch.png`) });
       await page.clock.runFor(61000); await page.waitForSelector('#replay', { timeout: 10000 });
       await page.screenshot({ path: path.join(output, `${width}x${height}-result.png`), fullPage: true });
+      const rivalToggle = page.locator('#rival-toggle');
+      if (await rivalToggle.count()) {
+        await rivalToggle.click();
+        if (await page.locator('.rival-grid span').count() !== 9) throw new Error('Rival town did not render nine plots');
+        await rivalToggle.click();
+        console.log(`${width}x${height}: rival town toggles`);
+      }
+      if (await page.locator('#stars-result .star').count() === 3) console.log(`${width}x${height}: result stars rendered`);
       await page.click('#replay');
       await page.waitForSelector('#begin', { state: 'detached', timeout: 1000 });
       await page.clock.runFor(200);
