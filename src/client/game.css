@@ -51,3 +51,7 @@ button.active { background: #587d60; color: white; }
 .result-stats span { background: #e9f0dc; padding: 8px; border-radius: 10px; font-size: .8rem; }
 .result-actions { margin-top: 12px; }
 #share-text { width: 100%; min-height: 110px; }
+@media (max-width: 420px) {
+  .results #votes .buttons { flex-direction: column; }
+  .results #votes button span { display: inline; margin-left: 4px; }
+}
