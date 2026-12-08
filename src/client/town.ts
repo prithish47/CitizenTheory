@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { showToast } from '@devvit/web/client';
 import { businesses, plotPosition, Simulation } from '../shared/simulation';
+import { drawBoard, palette } from './theme';
 import type { Challenge, Choice } from '../shared/simulation';
 
 const root = document.getElementById('app');
@@ -48,10 +49,10 @@ class Town extends Phaser.Scene {
   create() {
     // The UI calls the active scene when a replay begins.
     // eslint-disable-next-line @typescript-eslint/no-this-alias
-    town = this; this.graphics = this.add.graphics();
+    town = this; drawBoard(this, 'town-board'); this.add.image(215, 235, 'town-board'); this.graphics = this.add.graphics();
     for (let i = 0; i < 9; i++) {
       const p = plotPosition(i);
-      this.plotLabels.push(this.add.text(p.x, p.y, '', { fontFamily: 'Arial', fontSize: '14px', color: '#293b35', align: 'center', fontStyle: 'bold' }).setOrigin(0.5));
+      this.plotLabels.push(this.add.text(p.x, p.y, '', { fontFamily: 'Barlow Condensed', fontSize: '14px', color: '#fff8e7', align: 'center', fontStyle: 'bold', stroke: '#2a1a14', strokeThickness: 3 }).setOrigin(0.5));
       this.coinLabels.push(this.add.text(p.x, p.y - 35, '', { fontFamily: 'Arial', fontSize: '16px', color: '#355d37', fontStyle: 'bold', stroke: '#fff7e5', strokeThickness: 3 }).setOrigin(0.5).setVisible(false));
     }
     for (let i = 0; i < 30; i++) this.citizenLabels.push(this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '12px', backgroundColor: '#fff9e8' }).setOrigin(0.5));
@@ -89,13 +90,11 @@ class Town extends Phaser.Scene {
     if (sim.tick === 480) { finished = true; sound(760, 0.4); void results(); }
   }
   drawTown() {
-    const g = this.graphics; g.clear(); g.fillStyle([0xe3edca, 0xf5e4bd, 0xd8e3d1][sim.challenge.scenario] ?? 0xe3edca); g.fillRoundedRect(0, 0, 430, 470, 20);
-    g.lineStyle(24, 0xd2c5aa); for (const x of [50, 160, 270, 380]) g.lineBetween(x, 30, x, 440); for (const y of [70, 185, 300, 415]) g.lineBetween(20, y, 410, y);
-    for (const x of [8, 402]) for (const y of [28, 200, 390]) { g.fillStyle(0xb77761); g.fillTriangle(x, y + 10, x + 10, y, x + 20, y + 10); g.fillStyle(0xfff5dd); g.fillRect(x + 2, y + 10, 16, 14); g.fillStyle(0x795e52); g.fillRect(x + 8, y + 16, 5, 8); }
+    const g = this.graphics; g.clear();
     for (let i = 0; i < 9; i++) {
       const p = plotPosition(i); const shop = sim.shops.find(s => s.plot === i); const label = this.plotLabels[i]!;
-      g.fillStyle(0x889c78, 0.25); g.fillRoundedRect(p.x - 42, p.y - 35, 84, 78, 12);
-      g.fillStyle(shop ? businesses[shop.type].color : 0xf7f1df); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 76, 12);
+      g.fillStyle(palette.ink, 0.24); g.fillRoundedRect(p.x - 40, p.y - 32, 84, 72, 8);
+      g.fillStyle(shop ? businesses[shop.type].color : palette.grass); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 72, 8);
       if (shop) {
         g.fillStyle(shop.type === 'cafe' ? 0x9a534b : shop.type === 'restaurant' ? 0x986e36 : 0x554a8b); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 14, 5);
         g.fillStyle(0x453c38); g.fillRoundedRect(p.x - 10, p.y + 9, 20, 27, 3);
@@ -107,7 +106,7 @@ class Town extends Phaser.Scene {
           coin.setData('revenue', revenue); this.seenSales[i] = shop.served;
         }
       } else {
-        g.lineStyle(2, 0x8ea989); for (let x = p.x - 34; x < p.x + 34; x += 12) { g.lineBetween(x, p.y - 32, x + 6, p.y - 32); g.lineBetween(x, p.y + 28, x + 6, p.y + 28); }
+        g.lineStyle(2, palette.paper, 0.85); for (let x = p.x - 34; x < p.x + 34; x += 12) { g.lineBetween(x, p.y - 32, x + 6, p.y - 32); g.lineBetween(x, p.y + 23, x + 6, p.y + 23); } for (let y = p.y - 25; y < p.y + 20; y += 12) { g.lineBetween(p.x - 34, y, p.x - 34, y + 6); g.lineBetween(p.x + 34, y, p.x + 34, y + 6); }
         label.setText('+').setFontSize(!reducedMotion && sim.shops.length === 0 && i === 0 && Math.floor(this.time.now / 600) % 2 === 0 ? 38 : 30);
       }
       if (shop) label.setFontSize(14);
@@ -157,7 +156,7 @@ async function loadVotes() {
   const retry = (message: string) => { area.innerHTML = `<p>${message}</p><button id="retry-votes">Retry Council</button>`; area.querySelector('#retry-votes')?.addEventListener('click', () => { void loadVotes(); }); };
   try { const response = await fetch('/api/council'); if (!response.ok) throw new Error(); const data: { date: string; counts: Record<Choice, number>; choice: Choice | null } = await response.json(); const tomorrow = new Date(`${data.date}T00:00:00Z`); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1); const scenario = ['Student Town', 'Tourist Boom', 'Recession'][Math.floor(tomorrow.getTime() / 86400000) % 3]; area.innerHTML = `<p>Tomorrow: ${scenario}</p><div class="buttons">${(['wages', 'entertainment', 'construction'] as const).map(key => `<button data-vote="${key}" class="${key === data.choice ? 'active' : ''}">${names[key]}<span>${effects[key]}</span><span>${data.counts[key]} ${data.counts[key] === 1 ? 'vote' : 'votes'}</span></button>`).join('')}</div>`; area.querySelectorAll<HTMLButtonElement>('[data-vote]').forEach(button => button.addEventListener('click', () => { void fetch('/api/council', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: data.date, choice: button.dataset.vote }) }).then(response => { if (!response.ok) throw new Error(); return loadVotes(); }).catch(() => retry('Vote could not be saved. Sign in and try again.')); })); } catch { retry('Council unavailable.'); }
 }
-function start(challenge: Challenge) { sim = new Simulation(challenge); elapsed = 0; finished = false; started = false; selectedPlot = null; clearMessageAt = 0; impact = null; bestMove = null; rings.clear(); if (town) { town.seenSales.fill(0); for (const coin of town.coinLabels) { town.tweens.killTweensOf(coin); coin.setVisible(false).setData('revenue', 0); } town.drawTown(); } root?.classList.remove('results'); el('money').textContent = 'Cash $700'; el('worth').textContent = 'Net worth $700'; el('time').textContent = '2:00'; el('scenario').textContent = ['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town'; el('effect').textContent = `Yesterday’s Council: ${names[challenge.modifier]}`; el('message').textContent = ''; el('panel').innerHTML = `<h2>Ready?</h2><p>Earn money and keep everyone fed, rested and entertained.</p><p>${effects[challenge.modifier]}</p><p id="progress-ready"></p><div class="buttons"><button id="begin">Start today’s town</button></div>`; void fetch('/api/progress').then(response => response.ok ? response.json() : null).then((progress: { streak: number; best: number } | null) => { const target = document.getElementById('progress-ready'); if (progress && progress.streak && target) target.textContent = `Day ${progress.streak} · Personal best ${progress.best}`; }).catch(() => {}); el('begin').addEventListener('click', () => { started = true; sound(480); el('message').textContent = 'Tap a plot to build your first business.'; el('panel').innerHTML = '<h2>Your town is waiting</h2><p>Build a business, set its price, and watch citizens choose.</p>'; }); }
+function start(challenge: Challenge) { sim = new Simulation(challenge); elapsed = 0; finished = false; started = false; selectedPlot = null; clearMessageAt = 0; impact = null; bestMove = null; rings.clear(); if (town) { town.seenSales.fill(0); for (const coin of town.coinLabels) { town.tweens.killTweensOf(coin); coin.setVisible(false).setData('revenue', 0); } town.drawTown(); } root?.classList.remove('results'); root?.classList.add('ready'); el('money').textContent = 'Cash $700'; el('worth').textContent = 'Net worth $700'; el('time').textContent = '2:00'; el('scenario').textContent = ['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town'; el('effect').textContent = `Yesterday’s Council: ${names[challenge.modifier]}`; el('message').textContent = ''; el('panel').innerHTML = `<h2>Ready?</h2><p>Earn money and keep everyone fed, rested and entertained.</p><p>${effects[challenge.modifier]}</p><p id="progress-ready"></p><div class="buttons"><button id="begin">Start today’s town</button></div>`; void fetch('/api/progress').then(response => response.ok ? response.json() : null).then((progress: { streak: number; best: number } | null) => { const target = document.getElementById('progress-ready'); if (progress && progress.streak && target) target.textContent = `Day ${progress.streak} · Personal best ${progress.best}`; }).catch(() => {}); el('begin').addEventListener('click', () => { started = true; root?.classList.remove('ready'); sound(480); el('message').textContent = 'Tap a plot to build your first business.'; el('panel').innerHTML = '<h2>Your town is waiting</h2><p>Build a business, set its price, and watch citizens choose.</p>'; }); }
 new Phaser.Game({ type: Phaser.AUTO, parent: 'game-container', width: 430, height: 470, backgroundColor: '#e3edca', scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene: [Town] });
 function loadDaily() {
   el('panel').innerHTML = '<h2>Preparing your town</h2><p>Loading today’s challenge…</p>';

@@ -55,3 +55,36 @@ button.active { background: #587d60; color: white; }
   .results #votes .buttons { flex-direction: column; }
   .results #votes button span { display: inline; margin-left: 4px; }
 }
+
+:root { --ink:#2a1a14; --paper:#f4e9d2; --grass:#5e8c4a; --road:#4a4a55; --coin:#ffc933; --table:#12313a; --cream:#fff8e7; }
+body { color:var(--paper); background:radial-gradient(ellipse at 50% 38%, #24505a 0%, var(--table) 75%); font-family:'DM Sans', sans-serif; }
+h1,h2,button,.stats,#score-label { font-family:'Barlow Condensed', sans-serif; letter-spacing:.015em; }
+h1 { font-size:1.65rem; text-transform:uppercase; line-height:1; }
+header small { color:#d9b966; }
+header p { color:#dccfb7; }
+.stats { font-variant-numeric:tabular-nums; }
+.stats b { background:#284a45; color:var(--paper); border:1px solid #ad9b70; box-shadow:0 3px 0 #0c2425; }
+#game-container { filter:drop-shadow(0 10px 8px #071c1c88); }
+#message { color:#f4d78d; }
+#panel { background:var(--paper); color:var(--ink); border:2px solid #a78350; border-radius:12px; box-shadow:0 5px 0 #735239; }
+button { background:#e9b23a; border:2px solid var(--ink); color:var(--ink); box-shadow:0 3px 0 #825c26; font-size:1rem; font-weight:700; transition:transform 100ms ease,box-shadow 100ms ease; }
+button:active { transform:translateY(3px); box-shadow:0 0 0 #825c26; }
+button:focus-visible { outline:3px solid #35e0e6; outline-offset:2px; }
+button.active { background:#4c7955; color:var(--cream); }
+#welfare span { background:#284a45; color:var(--paper); }
+#welfare button { background:transparent; border-color:#bba981; color:var(--paper); box-shadow:none; font-size:.78rem; }
+.result-stats span { background:#e5d4af; }
+@media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } }
+#app { position:relative; }
+.ready #panel { position:absolute; z-index:2; bottom:max(12px, env(safe-area-inset-bottom)); left:12px; right:12px; max-height:none; }
+.ready #game-container { opacity:.65; }
+.ready #panel { width:min(calc(100% - 24px), 480px); left:50%; right:auto; transform:translateX(-50%); }
+@media (max-width:420px) {
+  header { gap:6px; }
+  header p { font-size:.69rem; }
+  .stats { max-width:46%; gap:4px; }
+  .stats b { padding:5px 7px; }
+  #welfare { gap:4px; }
+  .ready #panel { padding:10px 12px; }
+  .ready #panel p { margin:3px 0 7px; }
+}
