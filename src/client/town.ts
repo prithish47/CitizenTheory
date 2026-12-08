@@ -4,7 +4,7 @@ import type { Challenge, Choice } from '../shared/simulation';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing app');
-root.innerHTML = `<header><div><small>CITIZENTHEORY</small><h1 id="scenario">Loading town…</h1><p id="effect"></p></div><div class="stats"><b id="money">Cash $700</b><b id="worth">Net worth $700</b><b id="time">2:00</b></div></header><div id="game-container" aria-label="Town with nine plots and moving citizens"></div><div id="message" role="status">Tap an empty plot to build.</div><section id="panel"><h2>Your town is waiting</h2><p>Build a business, set prices, and watch citizens choose.</p></section>`;
+root.innerHTML = `<header><div><small>CITIZENTHEORY</small><h1 id="scenario">Loading town…</h1><p id="effect"></p><p>Earn money and keep everyone fed, rested and entertained.</p></div><div class="stats"><b id="money">Cash $700</b><b id="worth">Net worth $700</b><b id="time">2:00</b></div></header><div id="welfare" aria-label="Citizen welfare"><span id="food">🍽️ —</span><span id="energy">☕ —</span><span id="fun">🎮 —</span><button id="motion" aria-pressed="false">Reduce motion</button></div><div id="game-container" role="img" aria-label="Town with nine buildable plots and moving citizens"></div><div id="message" role="status">Tap an empty plot to build.</div><section id="panel"><h2>Your town is waiting</h2><p>Build a business, set prices, and watch citizens choose.</p></section>`;
 const el = (id: string) => { const node = document.getElementById(id); if (!node) throw new Error(`Missing ${id}`); return node; };
 const names: Record<Choice, string> = { wages: 'Higher wages', entertainment: 'More entertainment demand', construction: 'Lower construction costs' };
 let sim: Simulation;
@@ -13,13 +13,28 @@ let elapsed = 0;
 let finished = false;
 let selectedPlot: number | null = null;
 let clearMessageAt = 0;
+let reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+try { const stored = localStorage.getItem('citizentheory-reduced-motion'); if (stored !== null) reducedMotion = stored === 'true'; } catch { /* Storage is optional. */ }
+function updateMotionButton() { el('motion').setAttribute('aria-pressed', String(reducedMotion)); el('motion').textContent = reducedMotion ? 'Motion off' : 'Reduce motion'; }
+updateMotionButton();
+el('motion').addEventListener('click', () => { reducedMotion = !reducedMotion; updateMotionButton(); try { localStorage.setItem('citizentheory-reduced-motion', String(reducedMotion)); } catch { /* Storage is optional. */ } });
 class Town extends Phaser.Scene {
   graphics!: Phaser.GameObjects.Graphics;
+  plotLabels: Phaser.GameObjects.Text[] = [];
+  citizenLabels: Phaser.GameObjects.Text[] = [];
+  coinLabels: Phaser.GameObjects.Text[] = [];
+  seenSales = Array<number>(9).fill(0);
   constructor() { super('Town'); }
   create() {
     // The UI calls the active scene when a replay begins.
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     town = this; this.graphics = this.add.graphics();
+    for (let i = 0; i < 9; i++) {
+      const p = plotPosition(i);
+      this.plotLabels.push(this.add.text(p.x, p.y, '', { fontFamily: 'Arial', fontSize: '14px', color: '#293b35', align: 'center', fontStyle: 'bold' }).setOrigin(0.5));
+      this.coinLabels.push(this.add.text(p.x, p.y - 35, '', { fontFamily: 'Arial', fontSize: '16px', color: '#355d37', fontStyle: 'bold', stroke: '#fff7e5', strokeThickness: 3 }).setOrigin(0.5).setVisible(false));
+    }
+    for (let i = 0; i < 30; i++) this.citizenLabels.push(this.add.text(0, 0, '', { fontFamily: 'Arial', fontSize: '12px', backgroundColor: '#fff9e8' }).setOrigin(0.5));
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       if (!sim || finished) return;
       for (const shop of sim.shops) { const p = plotPosition(shop.plot); if (Math.abs(pointer.worldX - p.x) < 46 && Math.abs(pointer.worldY - p.y) < 45) { showPlot(shop.plot); return; } }
@@ -33,6 +48,7 @@ class Town extends Phaser.Scene {
     elapsed += delta;
     for (let n = 0; elapsed >= 250 && n < 8 && sim.tick < 480; n++) { sim.step(); elapsed -= 250; if (sim.tick === 240) el('message').textContent = 'Lunch rush! Hunger is rising.'; }
     this.drawTown(); el('money').textContent = `Cash $${sim.cash}`;
+    for (const [index, id] of ['food', 'energy', 'fun'].entries()) { const mean = sim.citizens.reduce((sum, citizen) => sum + citizen.needs[index]!, 0) / sim.citizens.length; el(id).textContent = `${['🍽️', '☕', '🎮'][index]} ${Math.round(100 - mean)}%`; }
     el('worth').textContent = `Net worth $${sim.cash + Math.floor(sim.shops.reduce((sum, shop) => sum + shop.paid, 0) * 0.7)}`;
     if (selectedPlot !== null) updateShopStats(selectedPlot);
     if (clearMessageAt && sim.tick >= clearMessageAt) { el('message').textContent = ''; clearMessageAt = 0; }
@@ -42,8 +58,36 @@ class Town extends Phaser.Scene {
   drawTown() {
     const g = this.graphics; g.clear(); g.fillStyle(0xe3edca); g.fillRoundedRect(0, 0, 430, 470, 20);
     g.lineStyle(24, 0xd2c5aa); for (const x of [50, 160, 270, 380]) g.lineBetween(x, 30, x, 440); for (const y of [70, 185, 300, 415]) g.lineBetween(20, y, 410, y);
-    for (let i = 0; i < 9; i++) { const p = plotPosition(i); const shop = sim.shops.find(s => s.plot === i); g.fillStyle(0x889c78, 0.25); g.fillRoundedRect(p.x - 42, p.y - 35, 84, 78, 12); g.fillStyle(shop ? businesses[shop.type].color : 0xf7f1df); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 76, 12); if (shop) { g.fillStyle(0xffffff, 0.65); g.fillRect(p.x - 30, p.y - 20, 60, 9); g.fillStyle(0x453c38); g.fillRoundedRect(p.x - 10, p.y + 6, 20, 30, 3); } }
-    for (const c of sim.citizens) { g.fillStyle(0x363d40, 0.2); g.fillCircle(c.x + 1, c.y + 4, 5); g.fillStyle([0x5d7e8c, 0xc06d5a, 0xe1a348, 0x78669a][c.id % 4]!); g.fillCircle(c.x, c.y, 5); g.fillStyle(0xffe1bf); g.fillCircle(c.x, c.y - 4, 3); }
+    for (const x of [8, 402]) for (const y of [28, 200, 390]) { g.fillStyle(0xb77761); g.fillTriangle(x, y + 10, x + 10, y, x + 20, y + 10); g.fillStyle(0xfff5dd); g.fillRect(x + 2, y + 10, 16, 14); g.fillStyle(0x795e52); g.fillRect(x + 8, y + 16, 5, 8); }
+    for (let i = 0; i < 9; i++) {
+      const p = plotPosition(i); const shop = sim.shops.find(s => s.plot === i); const label = this.plotLabels[i]!;
+      g.fillStyle(0x889c78, 0.25); g.fillRoundedRect(p.x - 42, p.y - 35, 84, 78, 12);
+      g.fillStyle(shop ? businesses[shop.type].color : 0xf7f1df); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 76, 12);
+      if (shop) {
+        g.fillStyle(shop.type === 'cafe' ? 0x9a534b : shop.type === 'restaurant' ? 0x986e36 : 0x554a8b); g.fillRoundedRect(p.x - 42, p.y - 40, 84, 14, 5);
+        g.fillStyle(0x453c38); g.fillRoundedRect(p.x - 10, p.y + 9, 20, 27, 3);
+        label.setText(`${{ cafe: '☕', restaurant: '🍽', arcade: '🎮' }[shop.type]}\n$${businesses[shop.type].prices[shop.tier]} · ${shop.active ? 'BUSY' : 'OPEN'}\n${shop.queue.length} waiting`);
+        if (shop.active) { g.lineStyle(3, 0x3f7454); g.beginPath(); g.arc(p.x + 27, p.y - 24, 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - shop.active.remaining / businesses[shop.type].duration)); g.strokePath(); }
+        if (shop.served > this.seenSales[i]!) {
+          const revenue = shop.revenue; const previous = Number(this.coinLabels[i]!.getData('revenue') ?? 0); const coin = this.coinLabels[i]!;
+          if (!reducedMotion && previous < revenue) { this.tweens.killTweensOf(coin); coin.setText(`+$${revenue - previous}`).setPosition(p.x, p.y - 35).setAlpha(1).setVisible(true); this.tweens.add({ targets: coin, y: p.y - 65, alpha: 0, duration: 900, onComplete: () => coin.setVisible(false) }); el('money').animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: 350 }); }
+          coin.setData('revenue', revenue); this.seenSales[i] = shop.served;
+        }
+      } else {
+        g.lineStyle(2, 0x8ea989); for (let x = p.x - 34; x < p.x + 34; x += 12) { g.lineBetween(x, p.y - 32, x + 6, p.y - 32); g.lineBetween(x, p.y + 28, x + 6, p.y + 28); }
+        label.setText('+').setFontSize(!reducedMotion && sim.shops.length === 0 && i === 0 && Math.floor(this.time.now / 600) % 2 === 0 ? 38 : 30);
+      }
+      if (shop) label.setFontSize(14);
+    }
+    for (const c of sim.citizens) {
+      let x = c.x; let y = c.y;
+      if (c.state === 'waiting') { const shop = sim.shops.find(s => s.plot === c.target); const index = shop?.queue.findIndex(entry => entry.id === c.id) ?? -1; if (shop && index >= 0) { const p = plotPosition(shop.plot); x = p.x + 19 + index * 9; y = p.y + 35; } }
+      if (c.state === 'service') { this.citizenLabels[c.id]!.setVisible(false); continue; }
+      const sway = reducedMotion ? 0 : Math.sin(this.time.now / 250 + c.id) * (c.state === 'walking' ? 2 : 0.7);
+      g.fillStyle(0x363d40, 0.2); g.fillCircle(x + 1, y + 5, 7); g.fillStyle([0x5d7e8c, 0xc06d5a, 0xe1a348, 0x78669a][c.id % 4]!); g.fillCircle(x, y + sway, 7); g.fillStyle(0xffe1bf); g.fillCircle(x, y - 5 + sway, 4);
+      const need = Math.max(...c.needs); const bubble = c.wallet < 4 ? '💰' : need > 75 ? ['🍽', '☕', '🎮'][c.needs.indexOf(need)] ?? '' : '';
+      this.citizenLabels[c.id]!.setVisible(Boolean(bubble)).setText(bubble).setPosition(x, y - 18 + sway);
+    }
   }
 }
 function showPlot(plot: number) {
@@ -74,6 +118,6 @@ async function loadVotes() {
   const area = el('votes');
   try { const response = await fetch('/api/council'); if (!response.ok) throw new Error(); const data: { date: string; counts: Record<Choice, number>; choice: Choice | null } = await response.json(); area.innerHTML = `<div class="buttons">${(['wages', 'entertainment', 'construction'] as const).map(key => `<button data-vote="${key}" class="${key === data.choice ? 'active' : ''}">${names[key]}<span>${data.counts[key]} ${data.counts[key] === 1 ? 'vote' : 'votes'}</span></button>`).join('')}</div>`; area.querySelectorAll<HTMLButtonElement>('[data-vote]').forEach(button => button.addEventListener('click', () => { void fetch('/api/council', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: data.date, choice: button.dataset.vote }) }).then(response => { if (!response.ok) throw new Error(); return loadVotes(); }).catch(() => { area.textContent = 'Vote could not be saved. Sign in and try again.'; }); })); } catch { area.textContent = 'Council unavailable. Please try again later.'; }
 }
-function start(challenge: Challenge) { sim = new Simulation(challenge); elapsed = 0; finished = false; selectedPlot = null; clearMessageAt = 0; if (town) town.drawTown(); root?.classList.remove('results'); el('money').textContent = 'Cash $700'; el('worth').textContent = 'Net worth $700'; el('time').textContent = '2:00'; el('scenario').textContent = ['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town'; el('effect').textContent = `Yesterday’s Council: ${names[challenge.modifier]}`; el('message').textContent = 'Tap an empty plot to build your first business.'; el('panel').innerHTML = '<h2>Your town is waiting</h2><p>Build a business, set its price, and watch citizens choose.</p>'; }
+function start(challenge: Challenge) { sim = new Simulation(challenge); elapsed = 0; finished = false; selectedPlot = null; clearMessageAt = 0; if (town) { town.seenSales.fill(0); for (const coin of town.coinLabels) { town.tweens.killTweensOf(coin); coin.setVisible(false).setData('revenue', 0); } town.drawTown(); } root?.classList.remove('results'); el('money').textContent = 'Cash $700'; el('worth').textContent = 'Net worth $700'; el('time').textContent = '2:00'; el('scenario').textContent = ['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town'; el('effect').textContent = `Yesterday’s Council: ${names[challenge.modifier]}`; el('message').textContent = 'Tap an empty plot to build your first business.'; el('panel').innerHTML = '<h2>Your town is waiting</h2><p>Build a business, set its price, and watch citizens choose.</p>'; }
 new Phaser.Game({ type: Phaser.AUTO, parent: 'game-container', width: 430, height: 470, backgroundColor: '#e3edca', scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene: [Town] });
 fetch('/api/daily').then(response => { if (!response.ok) throw new Error(); return response.json() as Promise<Challenge>; }).then(start).catch(() => { el('panel').innerHTML = '<h2>Town unavailable</h2><p>Could not load today’s challenge. Please reopen the game to retry.</p>'; });

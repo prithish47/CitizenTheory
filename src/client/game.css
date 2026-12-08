@@ -40,3 +40,7 @@ button.active { background: #587d60; color: white; }
 #app.results { overflow-y: auto; }
 .results header, .results #game-container, .results #message { display: none; }
 .results #panel { flex: 1; max-height: none; overflow: visible; }
+#welfare { display: flex; align-items: center; gap: 8px; justify-content: space-between; font-size: .75rem; }
+#welfare span { background: #e2edd5; border-radius: 8px; padding: 5px; }
+#welfare button { flex: 0 0 auto; padding: 5px 8px; }
+.results #welfare { display: none; }
