@@ -47,3 +47,7 @@ button.active { background: #587d60; color: white; }
 #score-meter { display: flex; align-items: center; gap: 8px; font-size: .72rem; }
 #score-meter progress { flex: 1; height: 8px; accent-color: #587d60; }
 .results #score-meter { display: none; }
+.result-stats { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.result-stats span { background: #e9f0dc; padding: 8px; border-radius: 10px; font-size: .8rem; }
+.result-actions { margin-top: 12px; }
+#share-text { width: 100%; min-height: 110px; }

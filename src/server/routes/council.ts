@@ -27,6 +27,33 @@ async function challenge(day: string): Promise<Challenge> {
 }
 council.get('/daily', async c => { try { return c.json(await challenge(date())); } catch { return c.json({ error: 'Challenge unavailable' }, 503); } });
 council.get('/council', async c => { const day = date(); const votes = await redis.hGetAll(ballotKey(day)); const user = context.userId; const vote = user ? votes[user] : undefined; return c.json({ date: day, counts: countsFor(votes), choice: choices.find(choice => choice === vote) ?? null }); });
+council.get('/progress', async c => {
+  const user = context.userId;
+  if (!user) return c.json({ streak: 0, best: 0 });
+  const raw = await redis.get(`progress:${user}`);
+  if (!raw) return c.json({ streak: 0, best: 0 });
+  const value: { date: string; streak: number; best: number } = JSON.parse(raw);
+  return c.json({ streak: value.streak, best: value.best });
+});
+council.post('/progress', async c => {
+  const user = context.userId;
+  if (!user) return c.json({ error: 'Sign in' }, 401);
+  const input: unknown = await c.req.json().catch(() => null);
+  if (!input || typeof input !== 'object' || !('score' in input) || typeof input.score !== 'number' || !Number.isInteger(input.score) || input.score < 0 || input.score > 100000) return c.json({ error: 'Invalid score' }, 400);
+  const key = `progress:${user}`;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const tx = await redis.watch(key);
+    try {
+      const day = date(); const raw = await redis.get(key);
+      const old: { date: string; streak: number; best: number } = raw ? JSON.parse(raw) : { date: '', streak: 0, best: 0 };
+      const streak = old.date === day ? old.streak : old.date === date(-1) ? old.streak + 1 : 1;
+      const progress = { date: day, streak, best: Math.max(old.best, input.score) };
+      await tx.multi(); await tx.set(key, JSON.stringify(progress));
+      if ((await tx.exec()).length) return c.json(progress);
+    } catch { try { await tx.unwatch(); } catch { /* Already closed. */ } }
+  }
+  return c.json({ error: 'Try again' }, 503);
+});
 council.post('/council', async c => {
   const user = context.userId; if (!user) return c.json({ error: 'Sign in to vote' }, 401);
   const input: unknown = await c.req.json().catch(() => null);
