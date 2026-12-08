@@ -96,6 +96,19 @@ button.active { background:#4c7955; color:var(--cream); }
 #panel button .icon { width:1.1em; height:1.1em; }
 .results .goal { display:none; }
 .result-stats .icon { color:#6c532d; }
+.results #game-container { display:block; position:absolute; inset:0; width:100%; height:100%; opacity:.13; pointer-events:none; }
+.results #panel { position:relative; z-index:1; flex:0 0 auto; margin:8px 0; }
+.result-stamp { display:inline-block; transform:rotate(-5deg); padding:5px 12px; border:3px solid #8d5b29; color:#8d5b29; text-transform:uppercase; font:700 1.5rem 'Barlow Condensed',sans-serif; letter-spacing:.08em; }
+.result-stamp { animation:stamp .24s cubic-bezier(.2,.8,.2,1.3) both; }
+@keyframes stamp { from { opacity:0; transform:rotate(-9deg) scale(1.35); } to { opacity:1; transform:rotate(-5deg) scale(1); } }
+.results #votes button { text-align:left; }
+.results #votes button span { display:block; margin:3px 0 0; font-family:'DM Sans',sans-serif; font-size:.72rem; font-weight:400; }
+.results h2 { font-size:2.2rem !important; margin:4px 0; }
+.results .near-miss { font-weight:700; color:#8c4a23; }
+.results .result-actions { display:flex; flex-direction:column; }
+.results #share { background:transparent; box-shadow:none; }
+.retry-beat { position:absolute; z-index:5; inset:35% 0 auto; text-align:center; pointer-events:none; font:700 2.5rem 'Barlow Condensed',sans-serif; color:var(--paper); text-shadow:2px 3px var(--ink); animation:beat .7s ease-out forwards; }
+@keyframes beat { from { transform:scale(.7); opacity:1 } 45% { transform:scale(1.1) } to { transform:scale(1); opacity:0 } }
 @media (max-width:420px) {
   header { gap:6px; }
   header p { font-size:.69rem; }

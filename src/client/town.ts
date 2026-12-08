@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { showToast } from '@devvit/web/client';
+import { context, showToast } from '@devvit/web/client';
 import { businesses, plotPosition, Simulation } from '../shared/simulation';
 import { drawBoard, drawIcon, makeShopTexture, palette } from './theme';
 import { icon } from './icons';
@@ -7,7 +7,7 @@ import type { Challenge, Choice } from '../shared/simulation';
 
 const root = document.getElementById('app');
 if (!root) throw new Error('Missing app');
-root.innerHTML = `<header><div class="heading"><small>CITIZENTHEORY</small><h1 id="scenario">Loading town…</h1><p id="effect"></p></div><div class="stats"><b id="money">Cash $700</b><b id="worth">Net $700</b><b id="time">2:00</b></div></header><div class="goal">Earn money. Keep your neighbors fed, rested and entertained.</div><div id="welfare" aria-label="Citizen welfare"><span>${icon('plate')} <strong id="food">—</strong></span><span>${icon('bolt')} <strong id="energy">—</strong></span><span>${icon('game')} <strong id="fun">—</strong></span><button id="motion" aria-pressed="false">Motion</button><button id="sound" aria-pressed="false">Sound</button></div><div id="score-meter"><span id="score-label">Score 100</span><progress id="score-progress" max="500" value="100" aria-label="Projected score"></progress></div><div id="game-container" role="img" aria-label="Town with nine buildable plots and moving citizens"></div><div id="message" role="status">Loading today’s town…</div><section id="panel"><h2>Preparing your town</h2><p>Loading today’s challenge…</p></section>`;
+root.innerHTML = `<header><div class="heading"><small>CITIZENTHEORY</small><h1 id="scenario">Loading town…</h1><p id="effect"></p><p id="attempt"></p></div><div class="stats"><b id="money">Cash $700</b><b id="worth">Net $700</b><b id="time">2:00</b></div></header><div class="goal">Earn money. Keep your neighbors fed, rested and entertained.</div><div id="welfare" aria-label="Citizen welfare"><span>${icon('plate')} <strong id="food">—</strong></span><span>${icon('bolt')} <strong id="energy">—</strong></span><span>${icon('game')} <strong id="fun">—</strong></span><button id="motion" aria-pressed="false">Motion</button><button id="sound" aria-pressed="false">Sound</button></div><div id="score-meter"><span id="score-label">Score 100</span><progress id="score-progress" max="500" value="100" aria-label="Projected score"></progress></div><div id="game-container" role="img" aria-label="Town with nine buildable plots and moving citizens"></div><div id="message" role="status">Loading today’s town…</div><section id="panel"><h2>Preparing your town</h2><p>Loading today’s challenge…</p></section>`;
 const el = (id: string) => { const node = document.getElementById(id); if (!node) throw new Error(`Missing ${id}`); return node; };
 const names: Record<Choice, string> = { wages: 'Higher wages', entertainment: 'More entertainment demand', construction: 'Lower construction costs' };
 const citizenNames = ['Mira', 'Ari', 'Bea', 'Ravi', 'Tess', 'Omar', 'Jun', 'Nia', 'Leo', 'Ivy'];
@@ -25,6 +25,17 @@ let started = false;
 let impact: { plot: number; oldTier: number; oldPrice: number; newPrice: number; endTick: number; citizens: Set<number> } | null = null;
 const rings = new Map<number, number>();
 let bestMove: { count: number; text: string } | null = null;
+let daily = { date: '', attempts: 0, best: 0 };
+let personalBest = 0;
+function loadDailyProgress(date: string) {
+  try {
+    const raw = localStorage.getItem('citizentheory-daily');
+    if (raw) { const saved: { date?: unknown; attempts?: unknown; best?: unknown } = JSON.parse(raw); if (saved.date === date && typeof saved.attempts === 'number' && typeof saved.best === 'number') return { date, attempts: saved.attempts, best: saved.best }; }
+  } catch { /* Storage is optional. */ }
+  return { date, attempts: 0, best: 0 };
+}
+function saveDailyProgress() { try { localStorage.setItem('citizentheory-daily', JSON.stringify(daily)); } catch { /* Storage is optional. */ } }
+function updateAttempt() { el('attempt').textContent = `TRY ${started ? daily.attempts : daily.attempts + 1}${daily.best ? ` · TODAY’S BEST ${daily.best}` : ''}`; }
 let audio: AudioContext | null = null;
 let muted = false;
 try { muted = localStorage.getItem('citizentheory-muted') === 'true'; } catch { /* Storage is optional. */ }
@@ -169,11 +180,15 @@ async function results() {
   const r = sim.score(); const top = [...sim.shops].sort((a, b) => b.revenue - b.costs - (a.revenue - a.costs))[0];
   const needValues = sim.satisfaction.map(value => value / sim.tick); const weakest = needValues.indexOf(Math.min(...needValues));
   const moneyPoints = Math.round(r.gain / 4); const welfarePoints = r.score - 100 - moneyPoints;
-  el('panel').innerHTML = `<h2>${rating(r.score)} · <span id="result-score">${r.score}</span> points</h2><p>Base 100 · Money ${moneyPoints >= 0 ? '+' : ''}${moneyPoints} · Happiness +${welfarePoints}</p><div class="result-stats"><span>${icon('people')} ${r.served} customers</span><span>${icon('plate')} ${Math.round(needValues[0]! * 100)}% · ${icon('bolt')} ${Math.round(needValues[1]! * 100)}% · ${icon('game')} ${Math.round(needValues[2]! * 100)}%</span><span>${icon('trophy')} ${top ? businesses[top.type].name : 'No shop yet'}</span></div><p><strong>Your best move</strong> ${bestMove?.text ?? 'Try changing prices to see how citizens respond.'}</p><p><strong>Try next time</strong> ${['Build a restaurant to help with hunger.', 'Build a café to help with energy.', 'Build an arcade to help with entertainment.'][weakest]}</p><p id="progress-result"></p><h2>Community Council</h2><p>Vote on tomorrow’s town.</p><div id="votes">Loading Council…</div><div class="buttons result-actions"><button id="replay">Play again</button><button id="share">Copy result</button></div><p>Scores are self-reported.</p><div id="share-fallback"></div>`;
+  const next = [240, 380, 405].find(threshold => r.score < threshold);
+  const nearMiss = next ? `${next - r.score} ${next - r.score === 1 ? 'point' : 'points'} to ${rating(next)}. One more try?` : 'Gold secured. Nice work.';
+  const previousBest = personalBest;
+  daily.best = Math.max(daily.best, r.score); saveDailyProgress();
+  el('panel').innerHTML = `<div class="result-stamp">${rating(r.score)}</div><h2><span id="result-score">${r.score}</span> points</h2><p class="near-miss">${nearMiss}</p><p>Base 100 · Money ${moneyPoints >= 0 ? '+' : ''}${moneyPoints} · Happiness +${welfarePoints}</p><div class="result-stats"><span>${icon('people')} ${r.served} customers</span><span>${icon('plate')} ${Math.round(needValues[0]! * 100)}% · ${icon('bolt')} ${Math.round(needValues[1]! * 100)}% · ${icon('game')} ${Math.round(needValues[2]! * 100)}%</span><span>${icon('trophy')} ${top ? businesses[top.type].name : 'No shop yet'}</span></div><p><strong>Your best move</strong> ${bestMove?.text ?? 'No price redirect measured this time.'}</p><p><strong>Try next time</strong> ${['Build a restaurant to help with hunger.', 'Build a café to help with energy.', 'Build an arcade to help with entertainment.'][weakest]}</p><p id="progress-result"></p><h2>Community Council</h2><p>Vote on tomorrow’s town.</p><div id="votes">Loading Council…</div><div class="buttons result-actions"><button id="replay">PLAY AGAIN</button><button id="share">Copy result</button></div><p>Scores are self-reported.</p><div id="share-fallback"></div>`;
   if (!reducedMotion) { const scoreNode = el('result-score'); const animation = { value: 0 }; town.tweens.add({ targets: animation, value: r.score, duration: 700, onUpdate: () => { scoreNode.textContent = String(Math.round(animation.value)); } }); }
-  el('replay').addEventListener('click', () => start(sim.challenge));
-  el('share').addEventListener('click', () => { const grid = Array.from({ length: 9 }, (_, i) => { const s = sim.shops.find(shop => shop.plot === i); return s ? ({ cafe: '☕', restaurant: '🍽️', arcade: '🎮' })[s.type] : '🌿'; }); const scenario = ['Student Town', 'Tourist Boom', 'Recession'][sim.challenge.scenario]; const text = `CitizenTheory ${sim.challenge.date} · ${scenario}\n${grid.slice(0, 3).join('')}\n${grid.slice(3, 6).join('')}\n${grid.slice(6).join('')}\n${r.score} points · ${rating(r.score)} (self-reported)`; const fallback = () => { const area = el('share-fallback'); area.innerHTML = '<label for="share-text">Copy your result</label><textarea id="share-text" readonly></textarea>'; const field = document.getElementById('share-text'); if (field instanceof HTMLTextAreaElement) { field.value = text; field.select(); } }; if (!navigator.clipboard) { fallback(); return; } void navigator.clipboard.writeText(text).then(() => showToast('Result copied')).catch(fallback); });
-  void fetch('/api/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ score: r.score }) }).then(response => response.ok ? response.json() : null).then((progress: { streak: number; best: number } | null) => { const target = document.getElementById('progress-result'); if (progress && target) target.textContent = `Day ${progress.streak} · Personal best ${progress.best}`; }).catch(() => {});
+  el('replay').addEventListener('click', () => start(sim.challenge, true));
+  el('share').addEventListener('click', () => { const grid = Array.from({ length: 9 }, (_, i) => { const s = sim.shops.find(shop => shop.plot === i); return s ? ({ cafe: '☕', restaurant: '🍽️', arcade: '🎮' })[s.type] : '🌿'; }); const scenario = ['Student Town', 'Tourist Boom', 'Recession'][sim.challenge.scenario]; const link = context.postId ? `https://www.reddit.com/comments/${context.postId.replace(/^t3_/, '')}/` : 'https://developers.reddit.com/apps/citizentheory'; const text = `CitizenTheory ${sim.challenge.date} · ${scenario}\n${grid.slice(0, 3).join('')}\n${grid.slice(3, 6).join('')}\n${grid.slice(6).join('')}\n${r.score} points · ${rating(r.score)} (self-reported)\n${link}`; const fallback = () => { const area = el('share-fallback'); area.innerHTML = '<label for="share-text">Copy your result</label><textarea id="share-text" readonly></textarea>'; const field = document.getElementById('share-text'); if (field instanceof HTMLTextAreaElement) { field.value = text; field.select(); } }; if (!navigator.clipboard) { fallback(); return; } void navigator.clipboard.writeText(text).then(() => showToast('Result copied')).catch(fallback); });
+  void fetch('/api/progress', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ score: r.score }) }).then(response => response.ok ? response.json() : null).then((progress: { streak: number; best: number } | null) => { const target = document.getElementById('progress-result'); if (progress && target) { const delta = previousBest ? ` · ${r.score - previousBest >= 0 ? '+' : ''}${r.score - previousBest} vs previous best` : ''; target.textContent = `Day ${progress.streak} · Personal best ${progress.best}${delta}`; } }).catch(() => {});
   await loadVotes();
 }
 async function loadVotes() {
@@ -181,7 +196,36 @@ async function loadVotes() {
   const retry = (message: string) => { area.innerHTML = `<p>${message}</p><button id="retry-votes">Retry Council</button>`; area.querySelector('#retry-votes')?.addEventListener('click', () => { void loadVotes(); }); };
   try { const response = await fetch('/api/council'); if (!response.ok) throw new Error(); const data: { date: string; counts: Record<Choice, number>; choice: Choice | null } = await response.json(); const tomorrow = new Date(`${data.date}T00:00:00Z`); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1); const scenario = ['Student Town', 'Tourist Boom', 'Recession'][Math.floor(tomorrow.getTime() / 86400000) % 3]; area.innerHTML = `<p>Tomorrow: ${scenario}</p><div class="buttons">${(['wages', 'entertainment', 'construction'] as const).map(key => `<button data-vote="${key}" class="${key === data.choice ? 'active' : ''}">${names[key]}<span>${effects[key]}</span><span>${data.counts[key]} ${data.counts[key] === 1 ? 'vote' : 'votes'}</span></button>`).join('')}</div>`; area.querySelectorAll<HTMLButtonElement>('[data-vote]').forEach(button => button.addEventListener('click', () => { void fetch('/api/council', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: data.date, choice: button.dataset.vote }) }).then(response => { if (!response.ok) throw new Error(); return loadVotes(); }).catch(() => retry('Vote could not be saved. Sign in and try again.')); })); } catch { retry('Council unavailable.'); }
 }
-function start(challenge: Challenge) { sim = new Simulation(challenge); elapsed = 0; finished = false; started = false; selectedPlot = null; clearMessageAt = 0; impact = null; bestMove = null; rings.clear(); if (town) { town.seenSales.fill(0); for (const coin of town.coinLabels) { town.tweens.killTweensOf(coin); coin.setVisible(false).setData('revenue', 0); } town.drawTown(); } root?.classList.remove('results'); root?.classList.add('ready'); el('money').textContent = 'Cash $700'; el('worth').textContent = 'Net $700'; el('time').textContent = '2:00'; el('scenario').textContent = ['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town'; el('effect').textContent = `Yesterday’s Council: ${names[challenge.modifier]}`; el('message').textContent = ''; el('panel').innerHTML = `<h2>Ready?</h2><p>Earn money and keep everyone fed, rested and entertained.</p><p>${effects[challenge.modifier]}</p><p id="progress-ready"></p><div class="buttons"><button id="begin">Start today’s town</button></div>`; void fetch('/api/progress').then(response => response.ok ? response.json() : null).then((progress: { streak: number; best: number } | null) => { const target = document.getElementById('progress-ready'); if (progress && progress.streak && target) target.textContent = `Day ${progress.streak} · Personal best ${progress.best}`; }).catch(() => {}); el('begin').addEventListener('click', () => { started = true; root?.classList.remove('ready'); sound(480); el('message').textContent = 'Pick a plot. Open for business.'; el('panel').innerHTML = '<h2>Pick a plot</h2><p>Open a shop. See who stops by.</p>'; }); }
+function start(challenge: Challenge, retry = false) {
+  sim = new Simulation(challenge);
+  daily = loadDailyProgress(challenge.date);
+  elapsed = 0; finished = false; started = false; selectedPlot = null; clearMessageAt = 0;
+  impact = null; bestMove = null; rings.clear();
+  if (town) {
+    town.seenSales.fill(0);
+    for (const coin of town.coinLabels) { town.tweens.killTweensOf(coin); coin.setVisible(false).setData('revenue', 0); }
+    town.drawTown();
+  }
+  root?.classList.remove('results');
+  root?.classList.add('ready');
+  el('money').textContent = 'Cash $700'; el('worth').textContent = 'Net $700'; el('time').textContent = '2:00';
+  el('scenario').textContent = ['Student Town', 'Tourist Boom', 'Recession'][challenge.scenario] ?? 'Town';
+  el('effect').textContent = `Council: ${names[challenge.modifier]}`;
+  el('message').textContent = ''; updateAttempt();
+  el('panel').innerHTML = `<h2>Ready?</h2><p>Earn money and keep everyone fed, rested and entertained.</p><p>${effects[challenge.modifier]}</p><p id="progress-ready"></p><div class="buttons"><button id="begin">Start today's town</button></div>`;
+  void fetch('/api/progress').then(response => response.ok ? response.json() : null).then((progress: { streak: number; best: number } | null) => {
+    const target = document.getElementById('progress-ready');
+    if (progress) personalBest = progress.best;
+    if (progress && progress.streak && target) target.textContent = `Day ${progress.streak} / Best ${progress.best}`;
+  }).catch(() => {});
+  const begin = () => {
+    daily.attempts++; saveDailyProgress(); started = true; updateAttempt(); root?.classList.remove('ready'); sound(480);
+    el('message').textContent = 'Pick a plot. Open for business.';
+    el('panel').innerHTML = '<h2>Pick a plot</h2><p>Open a shop. See who stops by.</p>';
+  };
+  if (retry) { begin(); if (!reducedMotion) { const beat = document.createElement('div'); beat.className = 'retry-beat'; beat.textContent = '3  2  1'; root?.append(beat); window.setTimeout(() => beat.remove(), 700); } }
+  else el('begin').addEventListener('click', begin);
+}
 new Phaser.Game({ type: Phaser.AUTO, parent: 'game-container', width: 430, height: 470, backgroundColor: '#e3edca', scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH }, scene: [Town] });
 function loadDaily() {
   el('panel').innerHTML = '<h2>Preparing your town</h2><p>Loading today’s challenge…</p>';
